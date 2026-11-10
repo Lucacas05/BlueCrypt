@@ -459,6 +459,9 @@ def abrir_sobre(
     if not 1 <= len(datos) <= _MAX_BYTES_TEXTO:
         raise ErrorBlueCrypt("El mensaje descifrado no tiene un tamaño válido.")
     try:
-        return datos.decode("utf-8")
+        texto = datos.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ErrorBlueCrypt("El mensaje descifrado no es UTF-8 válido.") from exc
+    # Un sobre firmado también debe respetar los límites de la aplicación.
+    _validar_texto(texto)
+    return texto

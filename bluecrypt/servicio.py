@@ -27,20 +27,23 @@ def _preparar_almacen(ruta):
         raise ErrorBlueCrypt("La base de datos no puede ser un enlace simbólico.")
 
     carpeta = ruta.parent
+    if carpeta.is_symlink():
+        raise ErrorBlueCrypt("La carpeta de datos no puede ser un enlace simbólico.")
+    # mkdir no cambia los permisos si la carpeta ya existe. Puede ser compartida.
     carpeta.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if os.name == "posix":
-        # Solo la carpeta de datos inmediata; no se tocan sus antecesoras.
-        os.chmod(carpeta, 0o700)
 
     if ruta.is_symlink():
         raise ErrorBlueCrypt("La base de datos no puede ser un enlace simbólico.")
-    if ruta.exists() and ruta.is_dir():
+    if ruta.exists() and not ruta.is_file():
         raise ErrorBlueCrypt("La ruta de la base de datos no es un archivo.")
 
     if os.name == "posix" and not ruta.exists():
         # Se crea con permisos privados antes de que SQLite escriba en ella.
         descriptor = os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(descriptor)
+    if os.name == "posix":
+        # Protege también una base existente antes de que SQLite la utilice.
+        os.chmod(ruta, 0o600)
 
 
 def _crear_tablas(conexion):
@@ -80,8 +83,6 @@ def abrir_base(ruta: Path | str) -> sqlite3.Connection:
         conexion.row_factory = sqlite3.Row
         conexion.execute("PRAGMA foreign_keys = ON")
         _crear_tablas(conexion)
-        if os.name == "posix":
-            os.chmod(ruta, 0o600)
         return conexion
     except BaseException:
         conexion.close()
@@ -218,7 +219,7 @@ def _cargar_sobre(serializado) -> dict:
         raise ErrorBlueCrypt("El mensaje guardado no es verificable.")
     try:
         sobre = json.loads(serializado)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         raise ErrorBlueCrypt("El mensaje guardado no es verificable.") from None
     if not isinstance(sobre, dict):
         raise ErrorBlueCrypt("El mensaje guardado no es verificable.")

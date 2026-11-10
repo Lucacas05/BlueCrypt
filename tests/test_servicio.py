@@ -108,7 +108,7 @@ class PruebasAlmacen(CasoConBaseTemporal):
         self.assertEqual(stat.S_IMODE(ruta.stat().st_mode), 0o600)
 
     @unittest.skipUnless(os.name == "posix", "Permisos POSIX")
-    def test_abrir_base_ajusta_permisos_de_un_archivo_existente(self):
+    def test_abrir_base_protege_archivo_y_conserva_permisos_de_carpeta_existente(self):
         carpeta = Path(self.temporal.name) / "otra"
         carpeta.mkdir()
         os.chmod(carpeta, 0o755)
@@ -119,8 +119,21 @@ class PruebasAlmacen(CasoConBaseTemporal):
         conexion = servicio.abrir_base(ruta)
         self.addCleanup(conexion.close)
 
-        self.assertEqual(stat.S_IMODE(carpeta.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(carpeta.stat().st_mode), 0o755)
         self.assertEqual(stat.S_IMODE(ruta.stat().st_mode), 0o600)
+
+    @unittest.skipUnless(os.name == "posix", "Enlaces simbólicos POSIX")
+    def test_abrir_base_rechaza_carpeta_enlazada_sin_modificar_destino(self):
+        destino = Path(self.temporal.name) / "compartida"
+        destino.mkdir()
+        os.chmod(destino, 0o755)
+        enlace = Path(self.temporal.name) / "enlace"
+        enlace.symlink_to(destino, target_is_directory=True)
+
+        with self.assertRaises(ErrorBlueCrypt):
+            servicio.abrir_base(enlace / "bluecrypt.db")
+        self.assertEqual(stat.S_IMODE(destino.stat().st_mode), 0o755)
+        self.assertFalse((destino / "bluecrypt.db").exists())
 
     @unittest.skipUnless(os.name == "posix", "Enlaces simbólicos POSIX")
     def test_abrir_base_rechaza_un_enlace_simbolico(self):
@@ -654,6 +667,18 @@ class PruebasMensajes(unittest.TestCase):
                     self.conexion, self.sesiones["luis"], identificador
                 )
             abrir.assert_not_called()
+
+    def test_json_muy_anidado_se_rechaza_con_error_controlado(self):
+        identificador = self.enviar("ana", "luis", "Mensaje de prueba.")
+        original = self.fila_mensaje(identificador)["sobre"]
+        self.addCleanup(self.restaurar_sobre, identificador, original)
+        corrupto = '{"x":' + '[' * 10000 + '0' + ']' * 10000 + '}'
+        self.restaurar_sobre(identificador, corrupto)
+
+        with self.assertRaisesRegex(ErrorBlueCrypt, "no es verificable"):
+            servicio.listar_mensajes(self.conexion, self.sesiones["luis"])
+        with self.assertRaisesRegex(ErrorBlueCrypt, "no es verificable"):
+            servicio.leer_mensaje(self.conexion, self.sesiones["luis"], identificador)
 
     def test_listar_rechaza_metadatos_de_fila_alterados(self):
         identificador = self.enviar(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -12,6 +13,7 @@ from uuid import UUID
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from bluecrypt.criptografia import (
     abrir_sobre,
@@ -731,6 +733,25 @@ class PruebasSobre(unittest.TestCase):
             verificar_sobre(
                 cifrado_demasiado_grande, self._publica_firma("alice")
             )
+
+    def test_sobre_firmado_rechaza_texto_demasiado_largo_o_vacio_al_abrir(self):
+        for texto in ("x" * 10001, " " * 20):
+            with self.subTest(longitud=len(texto)):
+                sobre = self._crear_sobre()
+                clave = self._desenvolver(sobre["clave_emisor"], "alice")
+                metadatos = {campo: sobre[campo] for campo in CAMPOS_SOBRE[:5]}
+                aad = json.dumps(
+                    metadatos, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                ).encode("utf-8")
+                # Simula un emisor que construye un sobre fuera del menú.
+                sobre["nonce"] = _b64(os.urandom(12))
+                sobre["cifrado"] = _b64(AESGCM(clave).encrypt(
+                    base64.b64decode(sobre["nonce"]), texto.encode("utf-8"), aad
+                ))
+                self._firmar_sobre(sobre, "alice")
+                verificar_sobre(sobre, self._publica_firma("alice"))
+                with self.assertRaises(ErrorBlueCrypt):
+                    self._abrir(sobre, "bob")
 
     def test_tag_alterado_con_firma_valida_falla_al_abrir(self):
         sobre = self._crear_sobre()

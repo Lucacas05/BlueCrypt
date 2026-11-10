@@ -77,7 +77,8 @@ def menu_sesion(conexion, sesion, detalles):
         opcion = input("Opción: ").strip()
         try:
             if opcion == "1":
-                print("Usuarios: " + ", ".join(servicio.listar_usuarios(conexion)))
+                usuarios = servicio.listar_usuarios(conexion)
+                print("Usuarios: " + ", ".join(texto_visible(nombre) for nombre in usuarios))
             elif opcion == "2":
                 receptor = input("Destinatario: ")
                 texto = input("Mensaje de texto: ")

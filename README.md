@@ -28,6 +28,11 @@ instalación propia de Python compatible, sin modificar el Python del sistema.
 La aplicación crea `datos/bluecrypt.db`. No es necesario instalar un servidor
 de bases de datos. SQLite viene incluido con Python.
 
+En Linux y macOS, una carpeta nueva de datos se crea con permisos `700` y la
+base se protege con `600`. Si eliges una carpeta existente mediante `--datos`,
+sus permisos se conservan. La carpeta indicada y el archivo de base no pueden
+ser enlaces simbólicos. Usa una carpeta dedicada a BlueCrypt.
+
 Para volver a ejecutarla otro día:
 
 ```bash
@@ -146,6 +151,8 @@ git log --oneline --reverse
 git show <identificador-del-commit>
 ```
 
-Los commits recogen etapas terminadas. La carpeta de datos, las claves PEM y el
-entorno virtual están excluidos de Git. No publiques ni adjuntes la base de datos
-al entregar el proyecto. Para compartirlo, basta el código y las instrucciones.
+Los commits recogen etapas terminadas. La base de datos, que contiene las claves
+privadas en PEM cifrado, y el entorno virtual están excluidos de Git. Los archivos
+`.pem` también se excluyen por si se crean durante una prueba. No publiques ni
+adjuntes la base de datos al entregar el proyecto. Para compartirlo, basta el
+código y las instrucciones.
