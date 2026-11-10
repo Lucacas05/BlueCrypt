@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+datos/
+*.db
+*.db-*
+*.sqlite*
+*.pem
+.env
+.env.*
+.firecrawl/
+.DS_Store
+tmp/
