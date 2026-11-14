@@ -101,7 +101,7 @@ def menu_sesion(conexion, sesion, detalles):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="BlueCrypt: mensajería cifrada local.")
+    parser = argparse.ArgumentParser(description="BlueCrypt: chat cifrado entre equipos por Wi-Fi.")
     parser.add_argument(
         "--datos", type=Path,
         default=Path(__file__).resolve().parent.parent / "datos",
@@ -111,12 +111,21 @@ def main():
         "--detalles", action="store_true",
         help="Muestra los algoritmos y tamaños utilizados, sin revelar secretos.",
     )
+    parser.add_argument("--local", action="store_true",
+                        help="Abre el menú antiguo de mensajes en un solo ordenador.")
+    parser.add_argument("--puerto", type=int, default=0,
+                        help="Puerto TCP de escucha; 0 elige uno libre (por defecto).")
+    parser.add_argument("--interfaz", help="IPv4 local de la Wi-Fi, para elegir una interfaz concreta.")
+    parser.add_argument("--sin-descubrimiento", action="store_true",
+                        help="Solo conexión manual por IP; no anuncia ni busca usuarios.")
     argumentos = parser.parse_args()
+    if not 0 <= argumentos.puerto <= 65535:
+        parser.error("El puerto debe estar entre 0 y 65535.")
     conexion = None
     sesion = None
     try:
         conexion = servicio.abrir_base(argumentos.datos / "bluecrypt.db")
-        print("BlueCrypt | Mensajería local")
+        print("BlueCrypt | " + ("Mensajería local" if argumentos.local else "Chat Wi-Fi cifrado"))
         while True:
             print("\n1. Registrarse\n2. Iniciar sesión\n3. Salir")
             opcion = input("Opción: ").strip()
@@ -132,7 +141,11 @@ def main():
                         # Quita esta referencia; Python no garantiza borrar bytes de memoria.
                         contrasena = None
                     try:
-                        menu_sesion(conexion, sesion, argumentos.detalles)
+                        if argumentos.local:
+                            menu_sesion(conexion, sesion, argumentos.detalles)
+                        else:
+                            from .terminal_red import menu_red
+                            menu_red(conexion, sesion, argumentos)
                     finally:
                         servicio.cerrar_sesion(sesion)
                         sesion = None

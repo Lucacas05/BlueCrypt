@@ -13,7 +13,7 @@ from bluecrypt import terminal
 class PruebasTerminal(unittest.TestCase):
     def ejecutar_menu(self, carpeta, entradas, contrasenas):
         salida = io.StringIO()
-        with patch("sys.argv", ["bluecrypt", "--datos", str(carpeta), "--detalles"]):
+        with patch("sys.argv", ["bluecrypt", "--local", "--datos", str(carpeta), "--detalles"]):
             with patch("builtins.input", side_effect=entradas):
                 with patch("getpass.getpass", side_effect=contrasenas):
                     with redirect_stdout(salida):
