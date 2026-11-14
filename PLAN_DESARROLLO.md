@@ -1,52 +1,41 @@
 # Plan de desarrollo de BlueCrypt
 
-Aplicación académica en Python para terminal en Linux y macOS. Solo mensajes
-de texto entre usuarios del mismo ordenador. Sin red, adjuntos ni grupos.
-La memoria de la práctica se redactará después de revisar el código.
+## Versión original
 
-## Etapas y commits
+Aplicación académica en Python para terminal en Linux y macOS, con usuarios y
+mensajes del mismo ordenador. Incluye bcrypt, cifrado híbrido AES-GCM/RSA-OAEP,
+firmas RSA-PSS, SQLite y 81 pruebas originales. Se conserva con `--local`.
 
-1. Preparar estructura, dependencias e instrucciones de ejecución.
-2. Implementar contraseñas, claves protegidas, cifrado y firmas.
-3. Implementar registro, sesiones y mensajes persistentes en SQLite.
-4. Añadir el menú de terminal y pruebas positivas y negativas.
-5. Revisar, corregir y publicar en un repositorio privado BlueCrypt.
+## Ampliación por Wi-Fi
 
-## Estado al terminar
+Objetivo: descubrir otras instancias de BlueCrypt en la red local y mantener una
+conversación privada cifrada a la vez entre dos Mac, con aceptación mutua. Sin
+canal general, servidor central ni Bluetooth. Todo el código de aplicación y
+criptografía sigue escrito en Python.
 
-Las cinco etapas están completadas. La revisión final añadió un sexto commit de
-desarrollo para conservar permisos de carpetas existentes, rechazar carpetas
-enlazadas y tratar datos corruptos y límites de lectura de forma consistente.
-La instalación en un entorno limpio funcionó en Linux con Python 3.12.14.
-La suite final contiene 81 pruebas y todas pasan. El código está preparado para
-macOS, pero no se ha ejecutado en un Mac durante este desarrollo.
+Fases implementadas en commits separados:
 
-Repositorio privado: https://github.com/Lucacas05/BlueCrypt
+1. Identidades, contactos verificados e historial de red independiente por Mac.
+2. Transporte TCP autenticado, aceptación y rechazo de repeticiones por sesión.
+3. Descubrimiento automático mediante Bonjour/mDNS.
+4. Coordinación de una conversación, persistencia y confirmación de recepción.
+5. Comandos de terminal y prueba con dos procesos reales.
+6. Pruebas adicionales y guía de instalación, uso y límites.
 
-Las respuestas de la memoria siguen pendientes. Para empezar la revisión del
-grupo, seguid la instalación y el recorrido de uso del README.
+Véase [CAMBIOS_WIFI.md](CAMBIOS_WIFI.md) para una explicación en lenguaje natural
+y [README.md](README.md) para instalar y conversar.
 
-## Organización prevista
+## Validación y trabajo pendiente
 
-- `bluecrypt/criptografia.py`: operaciones criptográficas.
-- `bluecrypt/servicio.py`: usuarios, mensajes y almacenamiento SQLite.
-- `bluecrypt/terminal.py`: menús, entradas y presentación.
-- `tests/`: pruebas reproducibles con unittest y datos temporales.
-- `README.md`: instalación, ejecución y recorrido de uso.
+La suite completa pasa: 101 pruebas en macOS con Python 3.12.14. Se han probado
+TCP bidireccional, rechazo de solicitudes y cambios de clave, reconexión,
+paquetes manipulados y dos programas completos con bases separadas. También
+se verificó Bonjour real en loopback, conexión desde la lista y retirada del
+anuncio al cerrar. Estos resultados no sustituyen la prueba entre dos Mac físicos.
 
-Funciones cortas, nombres en español y comentarios para las operaciones menos
-evidentes. Dependencias externas limitadas a cryptography y bcrypt, utilizadas
-en los laboratorios. SQLite y unittest pertenecen a la biblioteca estándar.
+Pendiente del grupo:
 
-## Límites de la demostración
-
-Los usuarios de BlueCrypt comparten una aplicación local y un almacén de claves
-públicas de confianza. Los nombres de usuario, destinatarios y fechas son visibles
-en la base de datos; el contenido se cifra. No se pretende proteger frente a un
-administrador del sistema, código modificado ni sustitución completa de la base
-de datos. Tampoco se afirma ofrecer un protocolo de mensajería por Internet.
-
-La firma y la autenticación del cifrado deben verificarse antes de mostrar el
-mensaje. Un identificador único impide insertar dos veces el mismo sobre; leer
-el historial varias veces es una operación válida. Se probarán contraseñas
-incorrectas, contenido y firmas manipulados, acceso ajeno y sobres duplicados.
+- Probar ambos Mac en la misma Wi-Fi y revisar permisos de macOS/router.
+- Capturar el recorrido y los fallos de verificación para la defensa.
+- Redactar la memoria con decisiones, parámetros, dependencias y limitaciones.
+- No adjuntar bases, contraseñas ni claves privadas en la entrega.

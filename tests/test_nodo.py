@@ -39,11 +39,12 @@ class PruebasNodo(unittest.TestCase):
                 self.fail(evento["motivo"])
         self.fail(f"No llegó el evento {tipo}")
 
-    def conectar(self):
+    def conectar(self, conocida=False):
         a, b = self.nodos
         a.conectar("127.0.0.1", b.puerto)
         for nodo in (a, b):
             solicitud = self.evento(nodo, "solicitud")
+            self.assertEqual(solicitud["conocida"], conocida)
             nodo.responder(solicitud["token"], True)
         for nodo in (a, b):
             self.evento(nodo, "conectado")
@@ -65,6 +66,28 @@ class PruebasNodo(unittest.TestCase):
             base.close()
         a.desconectar()
         self.evento(b, "fin")
+        self.evento(a, "fin")
+        self.conectar(conocida=True)
+        a.enviar("Reconexión con el contacto verificado")
+        self.assertEqual(self.evento(b, "mensaje")["texto"],
+                         "Reconexión con el contacto verificado")
+        self.evento(a, "entregado")
+
+    def test_clave_cambiada_bloqueada_antes_de_pedir_aceptacion(self):
+        a, b = self.nodos
+        identidad = dict(b.identidad)
+        identidad["publica_firma"] = a.identidad["publica_firma"]
+        base = servicio.abrir_base(self.rutas[0])
+        contactos.preparar(base)
+        contactos.confiar(base, "ana", identidad)
+        base.close()
+        a.conectar("127.0.0.1", b.puerto)
+        self.assertIn("ha cambiado", self.evento(a, "fin")["motivo"])
+
+    def test_anuncio_suplantado_no_se_acepta(self):
+        a, b = self.nodos
+        a.conectar("127.0.0.1", b.puerto, huella_esperada="otra huella")
+        self.assertIn("no coincide", self.evento(a, "fin")["motivo"])
 
     def test_rechazo_no_guarda_contacto_ni_permite_mensajes(self):
         a, b = self.nodos

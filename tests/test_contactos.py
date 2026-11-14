@@ -55,4 +55,3 @@ class PruebasContactos(unittest.TestCase):
         sobre["receptor"] = "otro"
         with self.assertRaises(ErrorBlueCrypt):
             contactos.abrir_mensaje(luis, ia, sobre, True)
-

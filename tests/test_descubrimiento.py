@@ -26,7 +26,8 @@ class PruebasDescubrimiento(unittest.TestCase):
     def test_solo_anuncios_validos_y_no_la_propia_identidad(self):
         self.assertEqual(self.busqueda._candidato(self.anuncio())["nombre"], "ana")
         for propiedades in ({"nombre": "\x1b[2J"}, {"version": "99"},
-                            {"huella": "a" * 64}, {"huella": "invalida"}):
+                            {"huella": "a" * 64}, {"huella": "invalida"},
+                            {"nombre": None}, {"huella": None}):
             self.assertIsNone(self.busqueda._candidato(self.anuncio(**propiedades)))
 
     def test_lista_y_retirada_de_anuncio(self):

@@ -92,7 +92,7 @@ class Descubrimiento:
                 return None
             return {"nombre": nombre, "huella": " ".join(valor[i:i + 4] for i in range(0, 64, 4)),
                     "direcciones": direcciones, "puerto": info.port}
-        except (KeyError, ValueError, TypeError, UnicodeError):
+        except (KeyError, ValueError, TypeError, UnicodeError, AttributeError):
             return None
 
     def remove_service(self, zc, tipo, nombre):
