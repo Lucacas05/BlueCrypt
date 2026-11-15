@@ -135,7 +135,8 @@ class Nodo:
                     tipo, contenido = actual.canal.recibir()
                     if tipo == "mensaje":
                         texto = contactos.guardar_mensaje(base, self.sesion, identidad, contenido, True)
-                        self._evento("mensaje", nombre=identidad["nombre"], texto=texto)
+                        self._evento("mensaje", nombre=identidad["nombre"], texto=texto,
+                                     id=contenido["id"], cifrado=contenido["cifrado"], verificado=True)
                         actual.canal.enviar("recibo", contenido["id"])
                     else:
                         with self._bloqueo:
@@ -146,7 +147,8 @@ class Nodo:
         except (OSError, EOFError, ErrorBlueCrypt, sqlite3.Error) as exc:
             if not self._cerrado.is_set():
                 try:
-                    self._evento("fin", token=actual.token, motivo=str(exc))
+                    self._evento("fin", token=actual.token, motivo=str(exc),
+                                 rechazo=isinstance(exc, ErrorBlueCrypt))
                 except ErrorBlueCrypt:
                     pass
         finally:
@@ -175,6 +177,7 @@ class Nodo:
             except OSError as exc:
                 actual.canal.cerrar()
                 raise ErrorBlueCrypt("Falló el envío. La copia local no acredita entrega.") from exc
+            self._evento("enviado", id=sobre["id"], texto=texto, cifrado=sobre["cifrado"])
             return sobre["id"]
 
     def usuarios(self):

@@ -55,7 +55,12 @@ class PruebasNodo(unittest.TestCase):
         with self.assertRaises(ErrorBlueCrypt):
             a.conectar("127.0.0.1", b.puerto)
         identificador = a.enviar("Hola desde el primer Mac")
-        self.assertEqual(self.evento(b, "mensaje")["texto"], "Hola desde el primer Mac")
+        enviado = self.evento(a, "enviado")
+        recibido = self.evento(b, "mensaje")
+        self.assertEqual(recibido["texto"], "Hola desde el primer Mac")
+        self.assertEqual(enviado["cifrado"], recibido["cifrado"])
+        self.assertEqual(recibido["id"], identificador)
+        self.assertNotIn("Hola desde el primer Mac", recibido["cifrado"])
         self.assertEqual(self.evento(a, "entregado")["id"], identificador)
         b.enviar("Respuesta desde el segundo Mac")
         self.assertEqual(self.evento(a, "mensaje")["texto"], "Respuesta desde el segundo Mac")
