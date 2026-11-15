@@ -1,4 +1,4 @@
-"""Punto de entrada que PyInstaller convierte en BlueCrypt.app."""
+"""Punto de entrada de BlueCrypt.app en Mac y BlueCrypt.exe en Windows."""
 
 from bluecrypt.escritorio import main
 

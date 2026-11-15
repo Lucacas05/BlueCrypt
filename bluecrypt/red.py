@@ -124,7 +124,7 @@ class Canal:
         _validar_saludo(remoto)
         self.remota = remoto["identidad"]
         if self.remota["nombre"] == local["identidad"]["nombre"]:
-            raise ErrorBlueCrypt("Elegid nombres de usuario distintos en cada Mac.")
+            raise ErrorBlueCrypt("Elegid nombres de usuario distintos en cada equipo.")
         inicio, respuesta = (local, remoto) if self.iniciador else (remoto, local)
         transcripcion = {"tipo": "identificacion", "iniciador": inicio,
                          "receptor": respuesta}

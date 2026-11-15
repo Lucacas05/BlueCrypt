@@ -170,7 +170,7 @@ class Nodo:
             if len(actual.pendientes) >= 128:
                 raise ErrorBlueCrypt("Espera las confirmaciones antes de enviar más mensajes.")
             sobre = contactos.crear_mensaje(self.sesion, actual.canal.remota, texto)
-            # La copia local no acredita entrega; solo el recibo firmado del otro Mac.
+            # La copia local no acredita entrega; solo el recibo firmado del otro equipo.
             with closing(servicio.abrir_base(self.ruta)) as base:
                 contactos.guardar_mensaje(base, self.sesion, actual.canal.remota, sobre, False)
             actual.pendientes.add(sobre["id"])

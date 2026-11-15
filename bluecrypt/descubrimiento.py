@@ -24,13 +24,13 @@ def direcciones_locales(interfaz=None):
         try:
             return [str(ipaddress.IPv4Address(interfaz))]
         except ipaddress.AddressValueError as exc:
-            raise ErrorBlueCrypt("La interfaz debe ser una dirección IPv4 de este Mac.") from exc
+            raise ErrorBlueCrypt("La interfaz debe ser una dirección IPv4 de este equipo.") from exc
     direcciones = sorted({
         ip.ip for adaptador in ifaddr.get_adapters() for ip in adaptador.ips
         if isinstance(ip.ip, str) and not ipaddress.ip_address(ip.ip).is_loopback
     })
     if not direcciones:
-        raise ErrorBlueCrypt("No hay una interfaz IPv4 activa. Conecta el Mac a la Wi-Fi.")
+        raise ErrorBlueCrypt("No hay una interfaz IPv4 activa. Conecta el equipo a la Wi-Fi.")
     return direcciones
 
 

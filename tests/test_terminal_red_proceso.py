@@ -70,6 +70,7 @@ class Programa:
         self.proceso.stdout.close()
 
 
+@unittest.skipIf(os.name == "nt", "La consola interactiva usa select POSIX; Windows se prueba con dos ventanas Qt.")
 class PruebasProgramasReales(unittest.TestCase):
     def test_login_aceptacion_conversacion_y_cierre_en_dos_procesos(self):
         with tempfile.TemporaryDirectory() as temporal:
@@ -98,10 +99,10 @@ class PruebasProgramasReales(unittest.TestCase):
                     programa.esperar("Ya puedes escribir.")
                 a.escribir("Hola Luis, chat real")
                 b.esperar("ana: Hola Luis, chat real")
-                a.esperar("Recepción confirmada por el otro Mac")
+                a.esperar("Recepción confirmada por el otro equipo")
                 b.escribir("Hola Ana, respuesta real")
                 a.esperar("luis: Hola Ana, respuesta real")
-                b.esperar("Recepción confirmada por el otro Mac")
+                b.esperar("Recepción confirmada por el otro equipo")
                 for programa in programas:
                     programa.escribir("/salir")
                     programa.esperar("Sesión cerrada.")

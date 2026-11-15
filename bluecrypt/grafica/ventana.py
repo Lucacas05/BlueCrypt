@@ -98,7 +98,7 @@ class Ventana(QMainWindow):
         caja = QVBoxLayout(panel)
         caja.setContentsMargins(32, 32, 32, 32)
         caja.setSpacing(16)
-        caja.addWidget(etiqueta("// TU IDENTIDAD SE QUEDA EN ESTE MAC", "seccion"))
+        caja.addWidget(etiqueta("// TU IDENTIDAD SE QUEDA EN ESTE EQUIPO", "seccion"))
         self.titulo_acceso = etiqueta("> iniciar sesión", "titulo")
         caja.addWidget(self.titulo_acceso)
         caja.addWidget(etiqueta("Encuentra al otro usuario en tu Wi-Fi y abre una conversación privada.", "subtitulo", True))
@@ -146,7 +146,7 @@ class Ventana(QMainWindow):
         self.repetida.setVisible(registro)
         self.titulo_acceso.setText("> crear identidad" if registro else "> iniciar sesión")
         self.entrar.setText("[ crear cuenta local ]" if registro else "[ entrar a la red ]")
-        self.error_acceso.setText("Usa nombres distintos en cada Mac. Contraseña de 12 a 72 bytes UTF-8." if registro else "")
+        self.error_acceso.setText("Usa nombres distintos en cada equipo. Contraseña de 12 a 72 bytes UTF-8." if registro else "")
         self.clave.clear()
         self.repetida.clear()
 
@@ -367,7 +367,7 @@ class Ventana(QMainWindow):
                 self.lista.setCurrentItem(item)
         self.numero.setText(f"{len(usuarios):02d}")
         self.sin_usuarios.setVisible(not usuarios)
-        self.sin_usuarios.setText("Ningún usuario anunciado.\nEl otro Mac debe tener la app abierta y la sesión iniciada.")
+        self.sin_usuarios.setText("Ningún usuario anunciado.\nEl otro equipo debe tener la app abierta y la sesión iniciada.")
         self._lista_anterior = usuarios
         self._controles()
 
@@ -394,7 +394,7 @@ class Ventana(QMainWindow):
         caja.setContentsMargins(24, 24, 24, 24)
         caja.setSpacing(16)
         caja.addWidget(etiqueta("> conectar por IP", "titulo"))
-        caja.addWidget(etiqueta("Usa la dirección y el puerto que aparecen en el otro Mac.", "subtitulo", True))
+        caja.addWidget(etiqueta("Usa la dirección y el puerto que aparecen en el otro equipo.", "subtitulo", True))
         formulario = QFormLayout()
         ip, puerto = QLineEdit(), QLineEdit()
         ip.setPlaceholderText("192.168.1.20")

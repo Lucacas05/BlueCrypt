@@ -1,17 +1,24 @@
-"""Entrada de la aplicación macOS, independiente del repositorio y de su venv."""
+"""Entrada de escritorio para Mac y Windows, sin depender del repositorio."""
 
 import argparse
+import os
 from pathlib import Path
 import sys
 
 
 def carpeta_datos():
     """Fuera del bundle: mover o actualizar la .app no elimina las cuentas."""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA")
+        return (Path(base) if base else Path.home() / "AppData" / "Local") / "BlueCrypt"
+    if sys.platform != "darwin":
+        base = os.environ.get("XDG_DATA_HOME")
+        return (Path(base) if base else Path.home() / ".local" / "share") / "BlueCrypt"
     return Path.home() / "Library" / "Application Support" / "BlueCrypt"
 
 
 def argumentos(argv=None):
-    parser = argparse.ArgumentParser(description="BlueCrypt para macOS")
+    parser = argparse.ArgumentParser(description="BlueCrypt para escritorio")
     parser.add_argument("--datos", type=Path, default=carpeta_datos())
     parser.add_argument("--puerto", type=int, default=0)
     parser.add_argument("--interfaz")

@@ -1,6 +1,7 @@
 """Chat Wi-Fi en terminal: un lector de entrada y eventos de red en paralelo."""
 
 import queue
+import os
 import select
 import sqlite3
 import sys
@@ -52,7 +53,7 @@ class InterfazRed:
                 if evento["conocida"]:
                     self.mostrar("Coincide con el contacto guardado. Usa /aceptar o /rechazar.")
                 else:
-                    self.mostrar("Contacto nuevo. Comparad esta huella con /huella en el otro Mac.")
+                    self.mostrar("Contacto nuevo. Comparad esta huella con /huella en el otro equipo.")
                     self.mostrar("Solo si coincide, escribe /aceptar VERIFICADA; si no, /rechazar.")
                 self.mostrar("Ambos usuarios deben aceptar. La solicitud caduca en dos minutos.")
             elif tipo == "conectado":
@@ -62,7 +63,7 @@ class InterfazRed:
                 self.mostrar(f"\n{evento['nombre']}: {evento['texto']}")
                 self.mostrar("[Firma e integridad verificadas]")
             elif tipo == "entregado":
-                self.mostrar(f"\n[Recepción confirmada por el otro Mac: {evento['id'][:8]}]")
+                self.mostrar(f"\n[Recepción confirmada por el otro equipo: {evento['id'][:8]}]")
             elif tipo == "fin":
                 if self.solicitud and self.solicitud["token"] == evento["token"]:
                     self.solicitud = None
@@ -100,7 +101,7 @@ class InterfazRed:
                 raise ErrorBlueCrypt("Usa un número de la última lista de /usuarios.")
             usuario = self.lista[numero - 1]
             self.nodo.conectar(usuario["direcciones"][0], usuario["puerto"], usuario["huella"])
-            self.mostrar("Conectando. Espera la verificación y acepta en ambos Mac.")
+            self.mostrar("Conectando. Espera la verificación y acepta en ambos equipos.")
         elif comando == "/ip" and len(args) == 2:
             try:
                 puerto = int(args[1])
@@ -130,7 +131,7 @@ class InterfazRed:
                              f"{mensaje['receptor']}: {mensaje['texto']}")
             if not mensajes:
                 self.mostrar("Todavía no hay mensajes de red guardados.")
-            self.mostrar("El historial local de envíos no acredita recepción por el otro Mac.")
+            self.mostrar("El historial local de envíos no acredita recepción por el otro equipo.")
         elif comando == "/desconectar" and not args:
             self.nodo.desconectar()
             self.solicitud = None
@@ -140,6 +141,8 @@ class InterfazRed:
 
 
 def menu_red(conexion, sesion, argumentos):
+    if os.name == "nt":
+        raise ErrorBlueCrypt("En Windows utiliza la interfaz gráfica: python -m bluecrypt --gui")
     from .terminal import mostrar_detalles, texto_visible
     contactos.preparar(conexion)
     ruta = conexion.execute("PRAGMA database_list").fetchone()[2]

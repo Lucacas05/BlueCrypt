@@ -1,6 +1,6 @@
 """Identidades públicas, contactos verificados e historial de la red.
 
-Cada base pertenece al Mac local. Un contacto nunca contiene claves privadas.
+Cada base pertenece al equipo local. Un contacto nunca contiene claves privadas.
 Las tablas originales se conservan para poder abrir datos de la versión local.
 """
 
