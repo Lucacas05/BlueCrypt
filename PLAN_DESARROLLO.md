@@ -21,17 +21,22 @@ Fases implementadas en commits separados:
 4. Coordinación de una conversación, persistencia y confirmación de recepción.
 5. Comandos de terminal y prueba con dos procesos reales.
 6. Pruebas adicionales y guía de instalación, uso y límites.
+7. Eventos con ciphertext real para el efecto visual, sin cambiar la verificación.
+8. Interfaz Python/Qt con estética de consola verde, botones y mensajes animados.
+9. Instalación gráfica opcional, lanzador de Finder y pruebas de dos ventanas.
 
 Véase [CAMBIOS_WIFI.md](CAMBIOS_WIFI.md) para una explicación en lenguaje natural
 y [README.md](README.md) para instalar y conversar.
 
 ## Validación y trabajo pendiente
 
-La suite completa pasa: 101 pruebas en macOS con Python 3.12.14. Se han probado
+La suite completa pasa: 107 pruebas en macOS con Python 3.12.14, seis de ellas
+gráficas (opcionales si no se instala Qt). Se han probado
 TCP bidireccional, rechazo de solicitudes y cambios de clave, reconexión,
 paquetes manipulados y dos programas completos con bases separadas. También
 se verificó Bonjour real en loopback, conexión desde la lista y retirada del
-anuncio al cerrar. Estos resultados no sustituyen la prueba entre dos Mac físicos.
+anuncio al cerrar y el recorrido gráfico con dos ventanas. Estos resultados no
+sustituyen la prueba entre dos Mac físicos.
 
 Pendiente del grupo:
 

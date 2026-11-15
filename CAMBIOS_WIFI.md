@@ -3,7 +3,8 @@
 Antes, todos los usuarios vivían en el mismo ordenador y los mensajes se
 intercambiaban mediante una base de datos común. Ahora cada Mac ejecuta su
 propia aplicación y tiene su propia base. Solo se intercambian datos públicos
-y mensajes ya cifrados y firmados. La interfaz sigue siendo de terminal.
+y mensajes ya cifrados y firmados. Ahora hay una interfaz de consola verde con
+ventanas y botones, además de la terminal original.
 
 ## Fase 1: cada Mac conserva su identidad
 
@@ -49,9 +50,40 @@ pruebas y pasa en este Mac. Además probamos descubrimiento real, chat y retirad
 del anuncio al cerrar. Queda repetir el recorrido entre nuestros dos Mac físicos.
 El README explica instalación, comandos, permisos, limitaciones y pruebas.
 
+## Fase 7: mostramos el cifrado real en la interfaz
+
+Los eventos de red incluyen el ciphertext del mensaje y el resultado de
+verificación. No se añaden claves ni contraseñas a los eventos. Esto permite
+mostrar el efecto visual sin trasladar la criptografía a la interfaz.
+
+## Fase 8: una ventana con estética de consola verde
+
+Añadimos una aplicación de escritorio en Python con Qt. Se puede crear la cuenta,
+iniciar sesión, seleccionar usuarios, solicitar conexión, comparar huellas y
+chatear sin comandos. La identidad se sigue verificando igual que antes: el
+primer contacto exige confirmar la comparación de las huellas completas.
+
+Los mensajes muestran un fragmento cifrado real y una animación de revelado.
+El efecto ocurre después de verificar y descifrar; si falla la verificación, el
+texto nunca aparece. Se puede desactivar el efecto. Las tareas lentas no bloquean
+la ventana y el cierre espera antes de liberar las claves. El historial de la
+ventana se limpia al cambiar de conversación o cerrar sesión.
+
+## Fase 9: lo abrimos y probamos con ventanas
+
+La interfaz se instala con `requirements-gui.txt` y se abre con `--gui`.
+El lanzador `Abrir_BlueCrypt.command` permite abrirla desde Finder después de
+instalar el entorno. La terminal no necesita instalar Qt.
+
+Las 107 pruebas pasan con la interfaz instalada. Las seis pruebas gráficas cubren
+registro, login incorrecto, dos ventanas conectadas, aceptación de huellas,
+animaciones, rechazo de mensajes y cierre durante el login. Además se probó el
+recorrido visual completo con Bonjour real entre dos instancias del mismo Mac.
+Sigue pendiente repetirlo en nuestros dos equipos físicos.
+
 ## Qué sigue fuera de alcance
 
 No hay canal general, grupos, Bluetooth, entrega con el otro usuario desconectado
-ni recuperación de contraseñas. No hay secreto hacia adelante. No se ha creado
-una interfaz de ventanas ni una app móvil. La memoria de la práctica sigue
+ni recuperación de contraseñas. No hay secreto hacia adelante ni una app móvil.
+La memoria de la práctica sigue
 pendiente y debe explicar el funcionamiento que entendamos y podamos defender.

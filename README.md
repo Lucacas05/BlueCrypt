@@ -1,7 +1,8 @@
 # BlueCrypt
 
 Chat privado cifrado entre dos Mac en la misma red local, escrito en Python y
-con interfaz de terminal. Cada equipo conserva su cuenta, sus claves privadas y
+con interfaz gráfica de consola verde y un modo de terminal. Cada equipo
+conserva su cuenta, sus claves privadas y
 su historial. Bonjour descubre otras instancias abiertas; ambos usuarios deben
 aceptar la conversación antes de enviar mensajes. Solo hay una conversación
 pendiente o activa por instancia. No hay canal general ni servidor central.
@@ -19,13 +20,15 @@ Desde la carpeta BlueCrypt, cada uno ejecuta:
 python3 --version
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m bluecrypt
+python -m pip install -r requirements-gui.txt
+python -m bluecrypt --gui
 ```
 
 Si `python3` es anterior a 3.12, utilizad una instalación compatible, por ejemplo
 `python3.12`, para crear el entorno. No modifiquéis el Python del sistema.
-Las dependencias están fijadas en `requirements.txt`; no hace falta instalar uv.
+Las dependencias están fijadas en `requirements-gui.txt` (incluye las de red y
+criptografía). No hace falta instalar uv. Si solo queréis terminal, instalad
+`requirements.txt` y ejecutad `python -m bluecrypt` sin `--gui`.
 
 La aplicación crea `datos/bluecrypt.db` con SQLite. Las carpetas nuevas tienen
 permisos `700` y el archivo `600` en macOS/Linux. Los datos y el entorno virtual
@@ -38,10 +41,57 @@ Para volver a abrir la app:
 
 ```bash
 source .venv/bin/activate
-python -m bluecrypt
+python -m bluecrypt --gui
 ```
 
-## Primera conversación entre los dos Mac
+Después de instalar en `.venv`, también podéis hacer doble clic en
+`Abrir_BlueCrypt.command` desde Finder. El lanzador utiliza el entorno del
+proyecto; no instala dependencias ni cambia la configuración de red.
+
+## Primera conversación con la interfaz gráfica
+
+1. Conectad los dos Mac a la misma Wi-Fi. Cada uno abre `python -m bluecrypt --gui`.
+2. Pulsad **crear cuenta** si aún no tenéis una, usando nombres distintos en
+   los dos equipos. Después del registro la app inicia sesión y anuncia su
+   presencia. Si ya tenéis cuenta, iniciad sesión normalmente.
+3. La columna **Usuarios en red** se actualiza automáticamente. Seleccionad al
+   otro usuario y pulsad **conectar** en uno de los Mac.
+4. En ambos aparece la solicitud con la huella completa del contacto y la propia.
+   Comparadlas en persona o por otro canal fiable. En el primer contacto hay
+   que marcar **He comparado las huellas y coinciden** para habilitar **aceptar
+   conexión**. Ambos usuarios deben aceptar. No se confía automáticamente en
+   una clave nueva ni se sustituye una clave guardada que haya cambiado.
+5. Al mostrar **Conectado / identidad verificada**, escribid y pulsad Enter o
+   **enviar**. Solo hay una conversación a la vez. Los estados distinguen
+   **recepción pendiente** y **recepción confirmada** por el otro equipo.
+6. Usad **desconectar** para cambiar de contacto, **ver mi huella** para comprobar
+   vuestra identidad e **historial local** para leer mensajes verificados.
+   **Cerrar sesión** retira el anuncio y limpia el texto de la ventana.
+
+El diseño utiliza fondo negro verdoso, texto verde y tipografía monoespaciada.
+Al enviar, el texto se transforma visualmente en un fragmento cifrado real.
+Al recibir, ese fragmento se revela como texto durante unos 0,8 segundos. **El
+cifrado, descifrado y la verificación ya han terminado cuando se reproduce la
+animación**: no representa un descifrado letra por letra ni añade seguridad.
+Si la firma o integridad fallan, no se crea una burbuja ni se revela texto.
+El interruptor **Efecto consola** desactiva la animación y permite leer de inmediato.
+**Ver fragmento cifrado** muestra hasta 256 caracteres Base64 del ciphertext;
+nunca muestra claves, contraseñas ni otros secretos.
+
+La interfaz ejecuta las operaciones lentas fuera del hilo gráfico. La red y la
+criptografía son las mismas que en la terminal; la comparación de huellas sigue
+siendo obligatoria en el primer contacto. Esta versión es una aplicación de
+escritorio en Python/Qt, no una web ni una app móvil.
+
+Si no aparece el otro usuario, pulsad **actualizar lista** o **conectar por IP**.
+La dirección y el puerto de cada equipo aparecen al pie del chat. Las opciones
+de red también funcionan con la interfaz, por ejemplo:
+
+```bash
+python -m bluecrypt --gui --interfaz 192.168.1.20 --puerto 43123
+```
+
+## Primera conversación por terminal
 
 1. Conectad ambos Mac a la misma red Wi-Fi. La red debe permitir comunicación
    entre clientes; algunas redes de universidad o invitados la bloquean.
@@ -194,6 +244,8 @@ independientemente auditado para comunicaciones sensibles.
 - `nodo.py`: una conversación activa, recepción, guardado y confirmaciones.
 - `terminal_red.py`: comandos y presentación del chat de red.
 - `terminal.py`: login, opciones de arranque y menú local antiguo.
+- `grafica/`: acceso, descubrimiento, verificación y chat visual en Qt.
+- `requirements-gui.txt`: dependencias opcionales para la aplicación de ventanas.
 
 ```bash
 python -m unittest discover -s tests -v
@@ -207,7 +259,17 @@ fragmentados, reconexión y bloqueo de una segunda conversación. También ejecu
 salida. Las pruebas automáticas no necesitan que otro Mac esté encendido ni
 dependen de que el router permita multicast.
 
-La versión Wi-Fi se verificó en macOS con Python 3.12.14: **101 pruebas pasan**.
+La versión Wi-Fi con interfaz se verificó en macOS con Python 3.12.14: **107 pruebas pasan**.
+Seis pruebas gráficas se ejecutan con Qt fuera de pantalla, incluyendo dos
+ventanas reales con aceptación mutua, chat bidireccional, ciphertext real,
+animaciones desactivables y rechazo de una firma manipulada sin revelar texto.
+Con solo `requirements.txt`, esas seis se omiten y las 101 pruebas restantes
+siguen disponibles. Para ejecutar únicamente las gráficas:
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m unittest tests.test_grafica -v
+```
+
 Además se comprobó Bonjour real en loopback, conexión desde los anuncios,
 aceptación mutua, recepción de un mensaje cifrado, confirmación firmada y retirada
 del anuncio al cerrar. La prueba en **dos Mac físicos y vuestra Wi-Fi** queda por
@@ -219,6 +281,8 @@ Documentación de las dependencias:
 [bcrypt](https://github.com/pyca/bcrypt),
 [python-zeroconf](https://python-zeroconf.readthedocs.io/en/latest/api.html).
 `ifaddr` enumera las interfaces IPv4 locales para el anuncio de Bonjour.
+[Qt for Python](https://doc.qt.io/qtforpython-6/) proporciona la interfaz mediante
+PySide6-Essentials; solo se importa al abrir el modo gráfico.
 
 ## Modo original y entrega de la práctica
 
