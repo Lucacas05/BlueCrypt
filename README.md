@@ -1,6 +1,6 @@
 # BlueCrypt
 
-Chat privado cifrado entre dos Mac en la misma red local, escrito en Python y
+Chat privado cifrado entre dos equipos Mac o Windows en la misma red local, escrito en Python y
 con interfaz gráfica de consola verde y un modo de terminal. Cada equipo
 conserva su cuenta, sus claves privadas y
 su historial. Bonjour descubre otras instancias abiertas; ambos usuarios deben
@@ -10,6 +10,66 @@ pendiente o activa por instancia. No hay canal general ni servidor central.
 El modo original, con todos los usuarios en un solo ordenador, sigue disponible
 con `--local`. Las bases existentes se conservan: no se borran ni se migran los
 mensajes antiguos al historial de red.
+
+## Descargar la aplicación de Windows o Mac desde GitHub
+
+En el repositorio, abre **Actions → Compilar BlueCrypt para Mac y Windows** y
+selecciona una ejecución terminada correctamente. En **Artifacts** encontrarás:
+
+- **BlueCrypt-Windows-x64**: descarga el ZIP, extrae todos los archivos y abre
+  `BlueCrypt.exe`. Mantén la carpeta `_internal` junto al ejecutable. No necesita
+  Python, instalación ni permisos de administrador. Es un paquete portátil para
+  Windows x64 (Intel/AMD); no se compila una versión nativa de Windows ARM.
+- **BlueCrypt-Mac-Apple-Silicon**: descarga el artefacto, extrae el ZIP de la app
+  que contiene y abre `BlueCrypt.app`. Conserva el soporte de Apple Silicon con
+  macOS 14.4 o posterior.
+
+Las descargas de Actions requieren acceso al repositorio privado y se conservan
+30 días. Se generan al subir cambios de código a `master` y también pueden
+solicitarse desde **Run workflow**. Los dos paquetes incluyen Python y sus
+dependencias; ninguno incluye cuentas o claves de los usuarios.
+
+El workflow ejecuta las pruebas en Windows y Mac, compila en cada sistema y
+comprueba el ejecutable resultante antes de ofrecer la descarga. Esa comprobación
+abre la interfaz y realiza un chat TCP cifrado bidireccional, con aceptación de
+huellas y confirmación de recepción, en perfiles temporales y sin un Python
+externo en el PATH. Solo usa loopback, sin anunciarse en la red del runner.
+La prueba física entre un Mac y un PC en vuestra Wi-Fi sigue siendo necesaria.
+
+### Usarlo en Windows
+
+1. Extrae el ZIP completo antes de abrir `BlueCrypt.exe`.
+2. Crea tu cuenta y permite BlueCrypt en **redes privadas** si Windows pregunta
+   por el cortafuegos. No es necesario desactivarlo ni abrir puertos del router.
+3. Conecta ambos equipos a la misma red, selecciona al otro usuario y pulsa
+   **conectar**. Comparad las huellas y aceptad en ambos equipos como en Mac.
+4. Si el descubrimiento está bloqueado, utiliza **conectar por IP** con la
+   dirección y el puerto que muestra el otro equipo.
+
+Mac–Windows y Windows–Windows usan el mismo formato de mensajes, cifrado y
+firmas que Mac–Mac. No hay cambios en el protocolo ni en la verificación de
+identidades. El ejecutable académico de Windows no tiene certificado de firma
+de código. La versión de Mac sigue utilizando su firma local sin notarización.
+
+En Windows las cuentas y mensajes se guardan en
+`%LOCALAPPDATA%\BlueCrypt\bluecrypt.db`; si esa variable no está disponible, se
+usa `AppData\Local\BlueCrypt` dentro del perfil del usuario. En Mac se conserva
+`~/Library/Application Support/BlueCrypt/bluecrypt.db`. No copies estas bases
+entre usuarios ni las incluyas al compartir la aplicación.
+
+Para desarrollar o compilar desde Windows, usa Python 3.12 x64 y ejecuta:
+
+```powershell
+py -3.12 -m venv .venv-build
+.venv-build\Scripts\python -m pip install -r requirements-build.txt
+.venv-build\Scripts\python scripts\crear_exe.py
+.venv-build\Scripts\python scripts\verificar_paquete.py dist\BlueCrypt\BlueCrypt.exe
+```
+
+El resultado está en `dist\BlueCrypt\BlueCrypt.exe` y en
+`dist\BlueCrypt-Windows-x64.zip`. Para ejecutar la interfaz desde el código,
+utiliza `python -m bluecrypt --gui`. El chat interactivo de terminal utiliza
+`select` POSIX y se mantiene para Mac/Linux; Windows utiliza la interfaz Qt.
 
 ## Abrir BlueCrypt.app sin terminal
 
@@ -74,8 +134,8 @@ QT_QPA_PLATFORM=offscreen dist/BlueCrypt.app/Contents/MacOS/BlueCrypt \
 ```
 
 Esta comprobación abre la pantalla de acceso y verifica registro, claves,
-cifrado, firma y lectura con datos temporales que elimina al terminar. No abre
-una sesión en la red ni modifica las cuentas habituales. El paquete también se
+cifrado, firma y chat TCP bidireccional con datos temporales que elimina al
+terminar. No se anuncia en la Wi-Fi ni modifica las cuentas habituales. El paquete también se
 ha probado desde fuera del repositorio y sin Python en el PATH.
 
 ## Instalar en cada Mac
@@ -117,7 +177,8 @@ proyecto; no instala dependencias ni cambia la configuración de red.
 
 ## Primera conversación con la interfaz gráfica
 
-1. Conectad los dos Mac a la misma Wi-Fi. Cada uno abre `python -m bluecrypt --gui`.
+1. Conectad los dos equipos a la misma Wi-Fi y abrid la app correspondiente,
+   o ejecutad `python -m bluecrypt --gui` si utilizáis el código fuente.
 2. Pulsad **crear cuenta** si aún no tenéis una, usando nombres distintos en
    los dos equipos. Después del registro la app inicia sesión y anuncia su
    presencia. Si ya tenéis cuenta, iniciad sesión normalmente.
@@ -335,18 +396,23 @@ fragmentados, reconexión y bloqueo de una segunda conversación. También ejecu
 salida. Las pruebas automáticas no necesitan que otro Mac esté encendido ni
 dependen de que el router permita multicast.
 
-La versión Wi-Fi con interfaz se verificó en macOS con Python 3.12.14: **112 pruebas pasan**.
+La suite incluye **115 pruebas**, con pruebas gráficas y de red en Mac y Windows.
 Ocho pruebas gráficas se ejecutan con Qt fuera de pantalla, incluyendo dos
 ventanas reales con aceptación mutua, chat bidireccional, ciphertext real,
 animaciones desactivables y rechazo de una firma manipulada sin revelar texto.
 También se comprueban la limpieza al desconectar, la recuperación del historial
 correcto y la recepción de mensajes durante una carga lenta, sin duplicados.
-Con solo `requirements.txt`, esas ocho se omiten y las 104 pruebas restantes
+Con solo `requirements.txt`, esas ocho se omiten y las 107 pruebas restantes
 siguen disponibles. Para ejecutar únicamente las gráficas:
 
 ```bash
 QT_QPA_PLATFORM=offscreen python -m unittest tests.test_grafica -v
 ```
+
+En Windows se omiten las pruebas exclusivas de permisos/enlaces POSIX y del chat
+de consola POSIX. Las pruebas de dos ventanas Qt, red, historial y criptografía
+sí se ejecutan. GitHub comprueba ambos sistemas de forma independiente; no se
+simula una red Wi-Fi física compartida entre los runners.
 
 Además se comprobó Bonjour real en loopback, conexión desde los anuncios,
 aceptación mutua, recepción de un mensaje cifrado, confirmación firmada y retirada

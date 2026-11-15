@@ -35,31 +35,63 @@ def verificar_instalacion(informe):
     from contextlib import closing
     import json
     import platform
+    import queue
     import tempfile
+    import time
     from PySide6.QtCore import qVersion
     from PySide6.QtWidgets import QApplication
     from . import contactos, servicio
     from .grafica.estilo import ESTILO
     from .grafica.ventana import Ventana
+    from .nodo import Nodo
+
+    def esperar(nodo, tipo):
+        limite = time.monotonic() + 15
+        while time.monotonic() < limite:
+            try:
+                evento = nodo.eventos.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if evento["tipo"] == tipo:
+                return evento
+            if evento["tipo"] == "fin":
+                raise RuntimeError("Falló el chat del paquete: " + evento["motivo"])
+        raise RuntimeError("El paquete no recibió el evento de red: " + tipo)
 
     app = QApplication.instance() or QApplication([sys.argv[0]])
     app.setStyle("Fusion")
     app.setStyleSheet(ESTILO)
     with tempfile.TemporaryDirectory(prefix="bluecrypt-paquete-") as temporal:
-        with closing(servicio.abrir_base(Path(temporal) / "prueba.db")) as base:
-            contactos.preparar(base)
-            sesiones = []
+        nodos, sesiones = [], []
+        try:
             for nombre in ("prueba_ana", "prueba_luis"):
-                servicio.registrar_usuario(base, nombre, "Frase temporal de autocomprobacion")
-                sesiones.append(servicio.iniciar_sesion(base, nombre, "Frase temporal de autocomprobacion"))
-            ana, luis = sesiones
-            identidad_ana, identidad_luis = map(contactos.identidad_local, sesiones)
-            contactos.confiar(base, ana["nombre"], identidad_luis)
-            contactos.confiar(base, luis["nombre"], identidad_ana)
-            sobre = contactos.crear_mensaje(ana, identidad_luis, "Comprobacion del paquete BlueCrypt")
-            texto = contactos.guardar_mensaje(base, luis, identidad_ana, sobre, True)
-            if texto != "Comprobacion del paquete BlueCrypt":
-                raise RuntimeError("Falló la comprobación criptográfica del paquete.")
+                ruta = Path(temporal) / nombre / "prueba.db"
+                with closing(servicio.abrir_base(ruta)) as base:
+                    contactos.preparar(base)
+                    servicio.registrar_usuario(base, nombre, "Frase temporal de autocomprobacion")
+                    sesion = servicio.iniciar_sesion(base, nombre, "Frase temporal de autocomprobacion")
+                sesiones.append(sesion)
+                nodos.append(Nodo(sesion, ruta, interfaz="127.0.0.1", descubrir=False))
+            ana, luis = nodos
+            ana.conectar("127.0.0.1", luis.puerto)
+            for nodo, otro in ((ana, luis), (luis, ana)):
+                solicitud = esperar(nodo, "solicitud")
+                if contactos.huella(solicitud["identidad"]) != contactos.huella(otro.identidad):
+                    raise RuntimeError("La huella del paquete no coincide con la del interlocutor.")
+                nodo.responder(solicitud["token"], True)
+            for nodo in nodos:
+                esperar(nodo, "conectado")
+            for emisor, receptor in ((ana, luis), (luis, ana)):
+                texto = "Comprobacion del paquete BlueCrypt: " + emisor.identidad["nombre"]
+                identificador = emisor.enviar(texto)
+                recibido = esperar(receptor, "mensaje")
+                confirmacion = esperar(emisor, "entregado")
+                if (recibido["texto"] != texto or recibido["verificado"] is not True
+                        or recibido["id"] != identificador or confirmacion["id"] != identificador):
+                    raise RuntimeError("Falló la comprobación del chat cifrado del paquete.")
+        finally:
+            for nodo in nodos:
+                nodo.cerrar()
             for sesion in sesiones:
                 servicio.cerrar_sesion(sesion)
         ventana = Ventana(argumentos(["--datos", temporal, "--sin-descubrimiento"]))
@@ -74,8 +106,9 @@ def verificar_instalacion(informe):
         "resultado": "correcto", "empaquetada": bool(getattr(sys, "frozen", False)),
         "arquitectura": platform.machine(), "python": platform.python_version(),
         "qt": qVersion(), "interfaz": "correcta", "cifrado_y_firma": "correctos",
+        "chat_tcp": "correcto",
         "cuentas_creadas": "solo temporales; eliminadas al terminar",
-    }, ensure_ascii=False, indent=2) + "\n")
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return 0
 
 

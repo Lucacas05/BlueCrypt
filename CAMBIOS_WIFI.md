@@ -114,6 +114,27 @@ binarios y verificación del ejecutable empaquetado con datos temporales. La
 suite tiene 112 pruebas. La firma es local; no se ha publicado ni notarizado
 la app como producto de un desarrollador registrado en Apple.
 
+## Fase 12: el mismo escritorio para Windows y Mac
+
+Adaptamos la carpeta de cuentas para Windows sin cambiar la de Mac. La interfaz
+se refiere a equipos y conserva exactamente el mismo protocolo, cifrado y
+comparación de huellas. Los mensajes privados y el historial funcionan con el
+mismo código en ambas plataformas. Windows utiliza la interfaz gráfica; el modo
+de consola interactiva se mantiene para sistemas POSIX.
+
+## Fase 13: compilamos las dos aplicaciones en GitHub
+
+Añadimos una receta de Windows que genera un paquete portátil con `BlueCrypt.exe`
+y sus dependencias, sin requerir Python ni administrador para usarlo. Conservamos
+la receta de `BlueCrypt.app` y fijamos las dependencias condicionales de ambos
+sistemas. Los binarios siguen fuera de Git y nunca incluyen cuentas reales.
+
+El workflow de GitHub ejecuta las 115 pruebas (con omisiones específicas de
+plataforma), compila en Windows y en Mac y comprueba cada producto con un chat
+TCP real bidireccional antes de publicarlo como artefacto descargable. Se puede
+ejecutar al subir código o manualmente. Las descargas se guardan 30 días dentro
+del repositorio privado. Queda probar físicamente Mac–Windows en la misma Wi-Fi.
+
 ## Qué sigue fuera de alcance
 
 No hay canal general, grupos, Bluetooth, entrega con el otro usuario desconectado

@@ -26,13 +26,15 @@ Fases implementadas en commits separados:
 9. Instalación gráfica opcional, lanzador de Finder y pruebas de dos ventanas.
 10. Limpieza al desconectar y recuperación automática del historial del contacto.
 11. Aplicación macOS independiente con Python incluido y ZIP para compartir.
+12. Escritorio y almacenamiento compatibles con Windows, manteniendo el protocolo.
+13. Compilación y descarga de paquetes Windows/Mac desde GitHub Actions.
 
 Véase [CAMBIOS_WIFI.md](CAMBIOS_WIFI.md) para una explicación en lenguaje natural
 y [README.md](README.md) para instalar y conversar.
 
 ## Validación y trabajo pendiente
 
-La suite completa pasa: 112 pruebas en macOS con Python 3.12.14, ocho de ellas
+La suite incluye 115 pruebas con Python 3.12, ocho de ellas
 gráficas (opcionales si no se instala Qt). Se han probado
 TCP bidireccional, rechazo de solicitudes y cambios de clave, reconexión,
 paquetes manipulados y dos programas completos con bases separadas. Además
@@ -46,6 +48,12 @@ La receta de empaquetado genera `dist/BlueCrypt.app` y su ZIP para Apple Silicon
 y macOS 14.4 o posterior. Los binarios se revisan para comprobar la versión
 mínima real; no se incluyen cuentas. La app guarda sus datos fuera del paquete,
 en `~/Library/Application Support/BlueCrypt`. Tiene firma local, sin notarización.
+
+Windows tiene una receta separada para un paquete portátil x64 con `BlueCrypt.exe`.
+Guarda sus cuentas en `%LOCALAPPDATA%\BlueCrypt`. La compilación de GitHub prueba
+y genera ambos productos, verifica interfaz y chat TCP en cada ejecutable y
+ofrece los artefactos durante 30 días. Windows omite solo las pruebas POSIX;
+la comprobación en redes físicas Mac–Windows y Windows–Windows queda pendiente.
 
 Pendiente del grupo:
 

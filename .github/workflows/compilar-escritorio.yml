@@ -1,0 +1,106 @@
+name: Compilar BlueCrypt para Mac y Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'bluecrypt/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - '*.spec'
+      - 'requirements*.txt'
+      - 'requirements*.in'
+      - '.github/workflows/compilar-escritorio.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: escritorio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compilar:
+    name: ${{ matrix.nombre }}
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: Windows x64
+            sistema: windows-2022
+            arquitectura: x64
+            artefacto: BlueCrypt-Windows-x64
+            archivos: dist/BlueCrypt/
+          - nombre: Mac Apple Silicon
+            sistema: macos-15
+            arquitectura: arm64
+            artefacto: BlueCrypt-Mac-Apple-Silicon
+            archivos: dist/BlueCrypt-Apple-Silicon.zip
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Preparar Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arquitectura }}
+          cache: pip
+          cache-dependency-path: requirements-build.txt
+
+      - name: Instalar las dependencias fijadas
+        run: python -m pip install -r requirements-build.txt
+
+      - name: Ejecutar las pruebas
+        run: python -m unittest discover -s tests -v
+
+      - name: Crear el ejecutable de Windows
+        if: runner.os == 'Windows'
+        run: python scripts/crear_exe.py
+
+      - name: Crear la aplicación de Mac
+        if: runner.os == 'macOS'
+        run: python scripts/crear_app.py
+
+      - name: Comprobar el ejecutable de Windows sin Python externo
+        if: runner.os == 'Windows'
+        run: python scripts/verificar_paquete.py dist/BlueCrypt/BlueCrypt.exe
+
+      - name: Comprobar la aplicación de Mac sin Python externo
+        if: runner.os == 'macOS'
+        run: python scripts/verificar_paquete.py dist/BlueCrypt.app/Contents/MacOS/BlueCrypt
+
+      - name: Guardar la aplicación para descargar
+        id: descarga
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.artefacto }}
+          path: ${{ matrix.archivos }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Mostrar el enlace de descarga
+        env:
+          DESCARGA: ${{ steps.descarga.outputs.artifact-url }}
+          PLATAFORMA: ${{ matrix.nombre }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as resumen:
+              resumen.write(f"### {os.environ['PLATAFORMA']}\n\n")
+              resumen.write(f"[Descargar BlueCrypt]({os.environ['DESCARGA']})\n\n")
+              resumen.write('Pruebas y comprobación del ejecutable completadas. No contiene cuentas de usuarios.\n')
+          PY
