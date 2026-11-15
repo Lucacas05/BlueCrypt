@@ -11,6 +11,73 @@ El modo original, con todos los usuarios en un solo ordenador, sigue disponible
 con `--local`. Las bases existentes se conservan: no se borran ni se migran los
 mensajes antiguos al historial de red.
 
+## Abrir BlueCrypt.app sin terminal
+
+El paquete de escritorio para **Apple Silicon y macOS 14.4 o posterior** se
+genera en `dist/BlueCrypt.app`. Incluye Python, Qt y las dependencias: no necesita
+el repositorio ni un entorno virtual en el Mac donde se utiliza.
+
+1. Abre `BlueCrypt.app` con doble clic. Puedes arrastrarla a **Aplicaciones**.
+2. Crea una cuenta local o inicia sesión y permite el acceso a la red local
+   cuando macOS lo solicite, para descubrir y conectar con el otro usuario.
+3. Para tu amigo, comparte `dist/BlueCrypt-Apple-Silicon.zip`. Debe descomprimirlo
+   y abrir la aplicación; no necesita ejecutar comandos ni instalar Python.
+
+La app usa una firma local de compilación, **sin certificado Developer ID ni
+notarización de Apple**. Si macOS bloquea la primera apertura por desarrollador
+no identificado, puedes autorizar esta copia desde **Ajustes del Sistema →
+Privacidad y seguridad → Abrir igualmente**, siguiendo las
+[instrucciones de Apple](https://support.apple.com/es-es/102445). No es necesario
+desactivar Gatekeeper ni el cortafuegos.
+
+Las cuentas y el historial de esta versión se guardan en:
+
+```text
+~/Library/Application Support/BlueCrypt/bluecrypt.db
+```
+
+No van dentro de la `.app` ni del ZIP: compartir o actualizar la aplicación no
+comparte tus claves ni borra las cuentas. Cada Mac conserva sus propios datos.
+Este perfil es independiente de `datos/` y de las carpetas de prueba usadas
+desde la terminal; no se importan automáticamente esas cuentas.
+
+## Volver a generar la aplicación
+
+Estas instrucciones son solo para construir el paquete; quien reciba la `.app`
+no tiene que realizarlas. Se utiliza un Python independiente para evitar que
+el Python de Homebrew obligue a utilizar la versión de macOS del equipo que
+compila. Con uv instalado y desde la raíz del proyecto:
+
+```bash
+uv python install 3.12.14 --no-bin
+uv venv --managed-python --python 3.12.14 .venv-build
+uv pip install --python .venv-build/bin/python -r requirements-build.txt
+QT_QPA_PLATFORM=offscreen .venv-build/bin/python scripts/crear_app.py
+```
+
+La receta `BlueCrypt.spec` incluye solo código, recursos y dependencias. El
+script crea el icono, compila para arm64, revisa el mínimo real de macOS de cada
+binario, verifica la firma local y genera el ZIP. Las carpetas `build/`, `dist/`
+y `.venv-build/` están excluidas de Git: los binarios se comparten mediante el
+ZIP, no añadiendo la aplicación completa al historial del repositorio.
+
+El paquete fija Qt/PySide 6.8.3 porque sus bibliotecas de enlace mantienen la
+compatibilidad requerida con macOS 14.4. El modo gráfico de desarrollo conserva
+sus propias dependencias en `requirements-gui.txt`. Ambos ejecutan el mismo
+código de aplicación, red y criptografía.
+
+Puede comprobarse el paquete sin usar datos reales:
+
+```bash
+QT_QPA_PLATFORM=offscreen dist/BlueCrypt.app/Contents/MacOS/BlueCrypt \
+  --verificar-instalacion /tmp/bluecrypt-verificacion.json
+```
+
+Esta comprobación abre la pantalla de acceso y verifica registro, claves,
+cifrado, firma y lectura con datos temporales que elimina al terminar. No abre
+una sesión en la red ni modifica las cuentas habituales. El paquete también se
+ha probado desde fuera del repositorio y sin Python en el PATH.
+
 ## Instalar en cada Mac
 
 Necesitáis Python 3.12 o posterior y una copia de la misma versión del proyecto.
@@ -268,13 +335,13 @@ fragmentados, reconexión y bloqueo de una segunda conversación. También ejecu
 salida. Las pruebas automáticas no necesitan que otro Mac esté encendido ni
 dependen de que el router permita multicast.
 
-La versión Wi-Fi con interfaz se verificó en macOS con Python 3.12.14: **110 pruebas pasan**.
+La versión Wi-Fi con interfaz se verificó en macOS con Python 3.12.14: **112 pruebas pasan**.
 Ocho pruebas gráficas se ejecutan con Qt fuera de pantalla, incluyendo dos
 ventanas reales con aceptación mutua, chat bidireccional, ciphertext real,
 animaciones desactivables y rechazo de una firma manipulada sin revelar texto.
 También se comprueban la limpieza al desconectar, la recuperación del historial
 correcto y la recepción de mensajes durante una carga lenta, sin duplicados.
-Con solo `requirements.txt`, esas ocho se omiten y las 102 pruebas restantes
+Con solo `requirements.txt`, esas ocho se omiten y las 104 pruebas restantes
 siguen disponibles. Para ejecutar únicamente las gráficas:
 
 ```bash

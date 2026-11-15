@@ -25,13 +25,14 @@ Fases implementadas en commits separados:
 8. Interfaz Python/Qt con estética de consola verde, botones y mensajes animados.
 9. Instalación gráfica opcional, lanzador de Finder y pruebas de dos ventanas.
 10. Limpieza al desconectar y recuperación automática del historial del contacto.
+11. Aplicación macOS independiente con Python incluido y ZIP para compartir.
 
 Véase [CAMBIOS_WIFI.md](CAMBIOS_WIFI.md) para una explicación en lenguaje natural
 y [README.md](README.md) para instalar y conversar.
 
 ## Validación y trabajo pendiente
 
-La suite completa pasa: 110 pruebas en macOS con Python 3.12.14, ocho de ellas
+La suite completa pasa: 112 pruebas en macOS con Python 3.12.14, ocho de ellas
 gráficas (opcionales si no se instala Qt). Se han probado
 TCP bidireccional, rechazo de solicitudes y cambios de clave, reconexión,
 paquetes manipulados y dos programas completos con bases separadas. Además
@@ -40,6 +41,11 @@ contacto al volver a conectar y no duplica mensajes recibidos durante la carga.
 Se verificó Bonjour real en loopback, conexión desde la lista y retirada del
 anuncio al cerrar y el recorrido gráfico con dos ventanas. Estos resultados no
 sustituyen la prueba entre dos Mac físicos.
+
+La receta de empaquetado genera `dist/BlueCrypt.app` y su ZIP para Apple Silicon
+y macOS 14.4 o posterior. Los binarios se revisan para comprobar la versión
+mínima real; no se incluyen cuentas. La app guarda sus datos fuera del paquete,
+en `~/Library/Application Support/BlueCrypt`. Tiene firma local, sin notarización.
 
 Pendiente del grupo:
 

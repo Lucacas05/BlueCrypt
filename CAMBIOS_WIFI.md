@@ -97,6 +97,23 @@ historial, se incorporan sin duplicados. Si desconectamos, una carga que termine
 más tarde no puede hacer reaparecer la conversación. Tampoco se permite que un
 envío pendiente termine dirigido a una conexión nueva. La suite tiene 110 pruebas.
 
+## Fase 11: abrimos una aplicación de Mac con doble clic
+
+Creamos una `.app` independiente con Python y las dependencias incluidas. El
+otro Mac solo necesita descomprimir el ZIP y abrir BlueCrypt: ya no necesita
+instalar el entorno ni ejecutar comandos. El paquete está dirigido a Apple
+Silicon con macOS 14.4 o posterior y lleva el icono de consola verde.
+
+Las cuentas se guardan en la carpeta de datos de la aplicación del usuario,
+fuera del paquete. La aplicación compartida no incluye contraseñas, claves ni
+historiales y no necesita que exista la carpeta del repositorio. El perfil de
+la `.app` es independiente de los perfiles de prueba de la terminal.
+
+Añadimos una receta reproducible, comprobación de la compatibilidad de los
+binarios y verificación del ejecutable empaquetado con datos temporales. La
+suite tiene 112 pruebas. La firma es local; no se ha publicado ni notarizado
+la app como producto de un desarrollador registrado en Apple.
+
 ## Qué sigue fuera de alcance
 
 No hay canal general, grupos, Bluetooth, entrega con el otro usuario desconectado
