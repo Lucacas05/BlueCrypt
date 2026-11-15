@@ -68,6 +68,15 @@ proyecto; no instala dependencias ni cambia la configuración de red.
    vuestra identidad e **historial local** para leer mensajes verificados.
    **Cerrar sesión** retira el anuncio y limpia el texto de la ventana.
 
+Al desconectar, tanto desde un botón como si el otro usuario cierra la conexión,
+se vacían inmediatamente los mensajes y el borrador de la vista. El historial
+continúa guardado cifrado en cada Mac. Al volver a conectar y aceptar al mismo
+contacto, se verifican y cargan automáticamente sus últimos 150 mensajes, con
+su hora original y sin repetir la animación. No se mezclan conversaciones con
+otros contactos. Los mensajes que llegan durante la carga se incorporan sin
+duplicados; desconectar cancela su presentación aunque la lectura siga en curso.
+Los envíos históricos no muestran una confirmación de entrega que no se conserva.
+
 El diseño utiliza fondo negro verdoso, texto verde y tipografía monoespaciada.
 Al enviar, el texto se transforma visualmente en un fragmento cifrado real.
 Al recibir, ese fragmento se revela como texto durante unos 0,8 segundos. **El
@@ -259,11 +268,13 @@ fragmentados, reconexión y bloqueo de una segunda conversación. También ejecu
 salida. Las pruebas automáticas no necesitan que otro Mac esté encendido ni
 dependen de que el router permita multicast.
 
-La versión Wi-Fi con interfaz se verificó en macOS con Python 3.12.14: **107 pruebas pasan**.
-Seis pruebas gráficas se ejecutan con Qt fuera de pantalla, incluyendo dos
+La versión Wi-Fi con interfaz se verificó en macOS con Python 3.12.14: **110 pruebas pasan**.
+Ocho pruebas gráficas se ejecutan con Qt fuera de pantalla, incluyendo dos
 ventanas reales con aceptación mutua, chat bidireccional, ciphertext real,
 animaciones desactivables y rechazo de una firma manipulada sin revelar texto.
-Con solo `requirements.txt`, esas seis se omiten y las 101 pruebas restantes
+También se comprueban la limpieza al desconectar, la recuperación del historial
+correcto y la recepción de mensajes durante una carga lenta, sin duplicados.
+Con solo `requirements.txt`, esas ocho se omiten y las 102 pruebas restantes
 siguen disponibles. Para ejecutar únicamente las gráficas:
 
 ```bash

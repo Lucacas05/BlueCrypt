@@ -6,6 +6,7 @@ las claves, y la misma instancia de Nodo sigue imponiendo la aceptación mutua.
 """
 
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 import queue
 import sqlite3
@@ -57,6 +58,10 @@ class Ventana(QMainWindow):
         self.ocupado = False
         self.enviando = False
         self.cargando_historial = False
+        self.cargando_conversacion = False
+        self.conversacion_token = None
+        self.version_chat = 0
+        self.eventos_pendientes = []
         self.registro = False
         self.dialogo = None
         self._lista_anterior = None
@@ -282,8 +287,10 @@ class Ventana(QMainWindow):
         centro.setContentsMargins(24, 24, 24, 24)
         centro.addStretch()
         centro.addWidget(etiqueta(">_", "marca"))
-        centro.addWidget(etiqueta("Una conexión. Dos extremos.", "titulo", True))
-        centro.addWidget(etiqueta("Selecciona un usuario y pulsa conectar.\nComparad las huellas, aceptad y empezad a escribir.", "subtitulo", True))
+        self.titulo_vacio = etiqueta("Una conexión. Dos extremos.", "titulo", True)
+        self.detalle_vacio = etiqueta("Selecciona un usuario y pulsa conectar.\nComparad las huellas, aceptad y empezad a escribir.", "subtitulo", True)
+        centro.addWidget(self.titulo_vacio)
+        centro.addWidget(self.detalle_vacio)
         centro.addSpacing(16)
         centro.addWidget(etiqueta("01 / descubre\n02 / verifica\n03 / conversa", "subtitulo"))
         centro.addStretch()
@@ -333,7 +340,7 @@ class Ventana(QMainWindow):
         self._controles()
 
     def _controles(self):
-        activa = bool(self.nodo and self.estado.text().startswith("● CONECTADO"))
+        activa = bool(self.nodo and self.conversacion_token and not self.cargando_conversacion)
         disponible = bool(self.nodo and not self.saliendo)
         self.conectar.setEnabled(disponible and not self.ocupado and bool(self.lista.selectedItems()))
         self.manual.setEnabled(disponible and not self.ocupado)
@@ -468,33 +475,84 @@ class Ventana(QMainWindow):
             if tipo == "solicitud":
                 self._solicitud(evento)
             elif tipo == "conectado":
-                self._limpiar_mensajes()
-                self.borrador.clear()
+                self._vaciar_chat()
+                self.conversacion_token = evento["token"]
                 self.titulo_chat.setText(f"> conversación / {evento['nombre']}")
-                self.estado.setText("● CONECTADO / identidad verificada")
+                self.estado.setText("● CONECTADO / cargando historial verificado…")
                 self.borrador.setPlaceholderText("Escribe un mensaje y pulsa Enter…")
                 self.aviso.hide()
+                self._cargar_conversacion(evento["nombre"])
             elif tipo in ("mensaje", "enviado"):
                 if tipo == "mensaje" and evento.get("verificado") is not True:
                     self._avisar("MENSAJE RECHAZADO · falta la verificación de seguridad", True)
                     continue
-                self._agregar_mensaje(evento, tipo == "enviado")
+                self._evento_chat(evento)
             elif tipo == "entregado":
-                if evento["id"] in self.mensajes:
-                    self.mensajes[evento["id"]].entregado()
+                self._evento_chat(evento)
             elif tipo == "fin":
+                if self.conversacion_token and evento["token"] != self.conversacion_token:
+                    continue
                 self._cerrar_dialogo()
+                self._vaciar_chat()
                 self.ocupado = False
                 self.estado.setText("● DESCONECTADO / puedes elegir otro usuario")
                 prefijo = "CONEXIÓN RECHAZADA · " if evento.get("rechazo") else "Conexión cerrada: "
                 self._avisar(prefijo + evento["motivo"], evento.get("rechazo", False))
             self._controles()
 
-    def _agregar_mensaje(self, evento, enviado):
+    def _evento_chat(self, evento):
+        if not self.conversacion_token or evento.get("token") != self.conversacion_token:
+            return
+        if self.cargando_conversacion:
+            self.eventos_pendientes.append(evento)
+            return
+        if evento["tipo"] == "entregado":
+            if evento["id"] in self.mensajes:
+                self.mensajes[evento["id"]].entregado()
+        else:
+            self._agregar_mensaje(evento, evento["tipo"] == "enviado")
+
+    def _cargar_conversacion(self, nombre):
+        self.cargando_conversacion = True
+        version, token = self.version_chat, self.conversacion_token
+        sesion = dict(self.sesion)
+        self.titulo_vacio.setText("Conversación privada abierta.")
+        self.detalle_vacio.setText("Verificando el historial guardado con este contacto…")
+        def cargar():
+            with closing(servicio.abrir_base(self.ruta)) as base:
+                return contactos.historial(base, sesion, nombre_contacto=nombre)
+        def vigente():
+            return not self.saliendo and self.version_chat == version and self.conversacion_token == token
+        def mostrar(mensajes):
+            if not vigente():
+                return
+            for mensaje in mensajes[-150:]:
+                self._agregar_mensaje({**mensaje, "nombre": mensaje["emisor"]},
+                                     mensaje["emisor"] == sesion["nombre"], desde_historial=True)
+            self.cargando_conversacion = False
+            pendientes, self.eventos_pendientes = self.eventos_pendientes, []
+            for evento in pendientes:
+                self._evento_chat(evento)
+            self.estado.setText("● CONECTADO / identidad verificada")
+            self.detalle_vacio.setText("No hay mensajes anteriores con este contacto.\nYa podéis empezar a escribir.")
+            self._controles()
+            self._bajar()
+        def error(mensaje):
+            if vigente():
+                self._desconectar()
+                self._avisar("HISTORIAL RECHAZADO · " + mensaje, True)
+        self._tarea(cargar, mostrar, error)
+
+    def _agregar_mensaje(self, evento, enviado, desde_historial=False):
+        if evento["id"] in self.mensajes:
+            return
         self.vacio.hide()
+        hora = (datetime.fromisoformat(evento["fecha"]).astimezone().strftime("%H:%M")
+                if desde_historial else QTime.currentTime().toString("HH:mm"))
         widget = Mensaje(evento.get("nombre", "Tú"), texto_visible(evento["texto"]),
-                         evento.get("cifrado", ""), enviado, self.efectos.isChecked(),
-                         hora=QTime.currentTime().toString("HH:mm"))
+                         evento.get("cifrado", ""), enviado,
+                         self.efectos.isChecked() and not desde_historial,
+                         hora=hora, historial=desde_historial)
         widget.setMaximumWidth(680)
         widget.setMinimumWidth(320)
         self.flujo.insertWidget(self.flujo.count() - 1, widget)
@@ -513,18 +571,23 @@ class Ventana(QMainWindow):
         if not self.enviar_btn.isEnabled() or not self.nodo:
             return
         texto = self.borrador.text()
+        version, token, nodo = self.version_chat, self.conversacion_token, self.nodo
         self.enviando = True
         self._controles()
         def enviado(_):
+            if self.version_chat != version:
+                return
             self.borrador.clear()
             self.enviando = False
             self._controles()
             self.borrador.setFocus()
         def error(mensaje):
+            if self.version_chat != version:
+                return
             self.enviando = False
             self._avisar(mensaje)
             self._controles()
-        self._tarea(lambda: self.nodo.enviar(texto), enviado, error)
+        self._tarea(lambda: nodo.enviar(texto, token_esperado=token), enviado, error)
 
     def _cambiar_efectos(self, activado):
         if not activado:
@@ -535,6 +598,7 @@ class Ventana(QMainWindow):
         if self.nodo:
             self.nodo.desconectar()
             self._cerrar_dialogo()
+            self._vaciar_chat()
             self.estado.setText("● CERRANDO CONVERSACIÓN")
             self._controles()
 
@@ -648,8 +712,7 @@ class Ventana(QMainWindow):
         self.ocupado = False
         self.enviando = False
         self.cargando_historial = False
-        self._limpiar_mensajes()
-        self.borrador.clear()
+        self._vaciar_chat()
         self.lista.clear()
         self._lista_anterior = None
         self.aviso.hide()
@@ -667,10 +730,25 @@ class Ventana(QMainWindow):
 
     def _limpiar_mensajes(self):
         for mensaje in self.mensajes.values():
+            mensaje.temporizador.stop()
+            mensaje.hide()
             self.flujo.removeWidget(mensaje)
             mensaje.deleteLater()
         self.mensajes.clear()
         self.vacio.show()
+
+    def _vaciar_chat(self):
+        self.version_chat += 1
+        self.conversacion_token = None
+        self.cargando_conversacion = False
+        self.eventos_pendientes.clear()
+        self.enviando = False
+        self._limpiar_mensajes()
+        self.borrador.clear()
+        self.borrador.setPlaceholderText("Conecta con un usuario para escribir…")
+        self.titulo_chat.setText("> esperando conexión")
+        self.titulo_vacio.setText("Una conexión. Dos extremos.")
+        self.detalle_vacio.setText("Selecciona un usuario y pulsa conectar.\nComparad las huellas, aceptad y empezad a escribir.")
 
     def closeEvent(self, evento):
         if self.nodo or self.tareas or self.sesion:

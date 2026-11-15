@@ -135,7 +135,7 @@ class Nodo:
                     tipo, contenido = actual.canal.recibir()
                     if tipo == "mensaje":
                         texto = contactos.guardar_mensaje(base, self.sesion, identidad, contenido, True)
-                        self._evento("mensaje", nombre=identidad["nombre"], texto=texto,
+                        self._evento("mensaje", token=actual.token, nombre=identidad["nombre"], texto=texto,
                                      id=contenido["id"], cifrado=contenido["cifrado"], verificado=True)
                         actual.canal.enviar("recibo", contenido["id"])
                     else:
@@ -143,7 +143,7 @@ class Nodo:
                             if not isinstance(contenido, str) or contenido not in actual.pendientes:
                                 raise ErrorBlueCrypt("Confirmación de recepción inesperada.")
                             actual.pendientes.remove(contenido)
-                        self._evento("entregado", id=contenido)
+                        self._evento("entregado", token=actual.token, id=contenido)
         except (OSError, EOFError, ErrorBlueCrypt, sqlite3.Error) as exc:
             if not self._cerrado.is_set():
                 try:
@@ -160,11 +160,13 @@ class Nodo:
                 if self._actual is actual:
                     self._actual = None
 
-    def enviar(self, texto):
+    def enviar(self, texto, token_esperado=None):
         with self._bloqueo:
             actual = self._actual
             if actual is None or not actual.lista:
                 raise ErrorBlueCrypt("Primero conecta y acepta una conversación.")
+            if token_esperado is not None and actual.token != token_esperado:
+                raise ErrorBlueCrypt("La conversación de este mensaje ya ha terminado.")
             if len(actual.pendientes) >= 128:
                 raise ErrorBlueCrypt("Espera las confirmaciones antes de enviar más mensajes.")
             sobre = contactos.crear_mensaje(self.sesion, actual.canal.remota, texto)
@@ -177,7 +179,7 @@ class Nodo:
             except OSError as exc:
                 actual.canal.cerrar()
                 raise ErrorBlueCrypt("Falló el envío. La copia local no acredita entrega.") from exc
-            self._evento("enviado", id=sobre["id"], texto=texto, cifrado=sobre["cifrado"])
+            self._evento("enviado", token=actual.token, id=sobre["id"], texto=texto, cifrado=sobre["cifrado"])
             return sobre["id"]
 
     def usuarios(self):
@@ -187,6 +189,7 @@ class Nodo:
         with self._bloqueo:
             actual = self._actual
             if actual:
+                actual.lista = False
                 actual.aceptar = False
                 actual.decision.set()
                 if actual.canal:

@@ -134,10 +134,17 @@ def guardar_mensaje(conexion, sesion, contacto, sobre, recibido):
     return texto
 
 
-def historial(conexion, sesion):
+def historial(conexion, sesion, nombre_contacto=None):
+    """Verifica el historial local, opcionalmente de un único contacto."""
+    condicion = "propietario = ?"
+    parametros = [sesion["nombre"]]
+    if nombre_contacto is not None:
+        cripto._validar_nombre(nombre_contacto, "contacto")
+        condicion += " AND contacto = ?"
+        parametros.append(nombre_contacto)
     filas = conexion.execute(
-        "SELECT contacto, sobre FROM mensajes_red WHERE propietario = ? ORDER BY rowid",
-        (sesion["nombre"],),
+        "SELECT contacto, sobre FROM mensajes_red WHERE " + condicion + " ORDER BY rowid",
+        parametros,
     ).fetchall()
     resultado = []
     for nombre, serializado in filas:
@@ -154,6 +161,7 @@ def historial(conexion, sesion):
                                   sobre.get("emisor") == nombre)
         except (ValueError, TypeError, KeyError, RecursionError) as exc:
             raise ErrorBlueCrypt("El historial contiene un mensaje no verificable.") from exc
-        resultado.append({"emisor": sobre["emisor"], "receptor": sobre["receptor"],
-                          "fecha": sobre["fecha"], "texto": texto})
+        resultado.append({"id": sobre["id"], "emisor": sobre["emisor"],
+                          "receptor": sobre["receptor"], "fecha": sobre["fecha"],
+                          "texto": texto, "cifrado": sobre["cifrado"]})
     return resultado

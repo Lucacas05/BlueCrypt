@@ -24,17 +24,20 @@ Fases implementadas en commits separados:
 7. Eventos con ciphertext real para el efecto visual, sin cambiar la verificación.
 8. Interfaz Python/Qt con estética de consola verde, botones y mensajes animados.
 9. Instalación gráfica opcional, lanzador de Finder y pruebas de dos ventanas.
+10. Limpieza al desconectar y recuperación automática del historial del contacto.
 
 Véase [CAMBIOS_WIFI.md](CAMBIOS_WIFI.md) para una explicación en lenguaje natural
 y [README.md](README.md) para instalar y conversar.
 
 ## Validación y trabajo pendiente
 
-La suite completa pasa: 107 pruebas en macOS con Python 3.12.14, seis de ellas
+La suite completa pasa: 110 pruebas en macOS con Python 3.12.14, ocho de ellas
 gráficas (opcionales si no se instala Qt). Se han probado
 TCP bidireccional, rechazo de solicitudes y cambios de clave, reconexión,
-paquetes manipulados y dos programas completos con bases separadas. También
-se verificó Bonjour real en loopback, conexión desde la lista y retirada del
+paquetes manipulados y dos programas completos con bases separadas. Además
+se comprueba que el chat se vacía al desconectar, recupera solo el historial del
+contacto al volver a conectar y no duplica mensajes recibidos durante la carga.
+Se verificó Bonjour real en loopback, conexión desde la lista y retirada del
 anuncio al cerrar y el recorrido gráfico con dos ventanas. Estos resultados no
 sustituyen la prueba entre dos Mac físicos.
 

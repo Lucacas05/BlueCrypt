@@ -39,7 +39,7 @@ def huella_en_lineas(identidad):
 
 
 class Mensaje(QFrame):
-    def __init__(self, nombre, texto, cifrado, enviado, animar=True, verificado=True, hora=""):
+    def __init__(self, nombre, texto, cifrado, enviado, animar=True, verificado=True, hora="", historial=False):
         super().__init__()
         if not verificado:
             raise ErrorBlueCrypt("No se puede mostrar un mensaje sin verificar.")
@@ -48,6 +48,7 @@ class Mensaje(QFrame):
         self.texto = texto
         self.cifrado = cifrado
         self.enviado = enviado
+        self.historial = historial
         self.confirmado = False
         self.terminado = False
         caja = QVBoxLayout(self)
@@ -109,6 +110,10 @@ class Mensaje(QFrame):
         self._estado_final()
 
     def _estado_final(self):
+        if self.historial and not (self.enviado and self.confirmado):
+            self.estado.setText("Historial local · entrega no registrada" if self.enviado
+                                else "Historial · firma e integridad verificadas ✓")
+            return
         if self.enviado:
             self.estado.setText("Recepción confirmada ✓" if self.confirmado
                                 else "Cifrado y enviado · recepción pendiente")

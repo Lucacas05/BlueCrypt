@@ -54,6 +54,8 @@ class PruebasNodo(unittest.TestCase):
         a, b = self.nodos
         with self.assertRaises(ErrorBlueCrypt):
             a.conectar("127.0.0.1", b.puerto)
+        with self.assertRaises(ErrorBlueCrypt):
+            a.enviar("No debe enviarse a otra conversación", token_esperado="sesion-anterior")
         identificador = a.enviar("Hola desde el primer Mac")
         enviado = self.evento(a, "enviado")
         recibido = self.evento(b, "mensaje")

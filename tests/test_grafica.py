@@ -9,6 +9,7 @@ import base64
 import os
 from pathlib import Path
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -72,6 +73,19 @@ class PruebasGrafica(unittest.TestCase):
         QTest.mouseClick(ventana.entrar, Qt.MouseButton.LeftButton)
         self.esperar(lambda: ventana.nodo is not None and not ventana.tareas)
 
+    def conectar_ventanas(self, a, b, conocido=False, esperar_historial=True):
+        a._conectar("127.0.0.1", b.nodo.puerto)
+        self.esperar(lambda: a.dialogo is not None and b.dialogo is not None)
+        for ventana in (a, b):
+            self.assertEqual(ventana.dialogo.conocida, conocido)
+            if not conocido:
+                ventana.dialogo.comparada.setChecked(True)
+            ventana.dialogo.accept()
+        if esperar_historial:
+            self.esperar(lambda: all(v.estado.text() == "● CONECTADO / identidad verificada" for v in (a, b)))
+        else:
+            self.esperar(lambda: all(v.conversacion_token for v in (a, b)))
+
     def tearDown(self):
         for ventana in self.ventanas:
             ventana.close()
@@ -127,7 +141,7 @@ class PruebasGrafica(unittest.TestCase):
             self.assertTrue(dialogo.isVisible())
             QTest.mouseClick(dialogo.comparada, Qt.MouseButton.LeftButton)
             QTest.mouseClick(dialogo.aceptar, Qt.MouseButton.LeftButton)
-        self.esperar(lambda: all(v.estado.text().startswith("● CONECTADO") for v in (a, b)))
+        self.esperar(lambda: all(v.estado.text() == "● CONECTADO / identidad verificada" for v in (a, b)))
         self.assertFalse(a.conectar.isEnabled())
         texto = "<b>Hola, Luis</b> & mensaje cifrado"
         a.borrador.setText(texto)
@@ -152,7 +166,7 @@ class PruebasGrafica(unittest.TestCase):
         sobre["firma"] = base64.b64encode(firma).decode()
         a.nodo._actual.canal.enviar("mensaje", sobre)
         self.esperar(lambda: not a.ocupado and not b.ocupado)
-        self.assertEqual(len(b.mensajes), 2)
+        self.assertEqual(len(b.mensajes), 0)
         self.assertIn("RECHAZADA", b.aviso.text())
         self.assertFalse(b.enviar_btn.isEnabled())
 
@@ -165,6 +179,91 @@ class PruebasGrafica(unittest.TestCase):
             ventana.close()
             self.esperar(lambda: not ventana.tareas and ventana.sesion is None)
             crear_nodo.assert_not_called()
+
+    def test_desconectar_limpia_y_reconectar_carga_solo_el_historial_del_contacto(self):
+        from tests.test_red import sesion
+        a, b = self.ventana("ana"), self.ventana("luis")
+        self.entrar(a, "ana")
+        self.entrar(b, "luis")
+        self.conectar_ventanas(a, b)
+        self.esperar(lambda: not a.tareas and not b.tareas)
+        a.borrador.setText("Este mensaje debe volver al reconectar")
+        a.enviar()
+        self.esperar(lambda: len(a.mensajes) == len(b.mensajes) == 1)
+        self.esperar(lambda: next(iter(a.mensajes.values())).confirmado and not a.tareas)
+        identificador = next(iter(a.mensajes))
+        carla = contactos.identidad_local(sesion("carla"))
+        base = servicio.abrir_base(a.ruta)
+        contactos.confiar(base, "ana", carla)
+        otro = contactos.crear_mensaje(a.sesion, carla, "No debe aparecer en el chat de Luis")
+        contactos.guardar_mensaje(base, a.sesion, carla, otro, False)
+        base.close()
+        a.borrador.setText("Borrador privado")
+        a._desconectar()
+        self.assertFalse(a.mensajes)
+        self.assertEqual(a.borrador.text(), "")
+        self.esperar(lambda: not a.ocupado and not b.ocupado)
+        self.assertFalse(b.mensajes)
+        self.assertEqual(a.titulo_chat.text(), "> esperando conexión")
+        self.conectar_ventanas(a, b, conocido=True)
+        self.esperar(lambda: not a.tareas and not b.tareas)
+        for ventana in (a, b):
+            self.assertEqual(list(ventana.mensajes), [identificador])
+            mensaje = ventana.mensajes[identificador]
+            self.assertEqual(mensaje.texto, "Este mensaje debe volver al reconectar")
+            self.assertTrue(mensaje.terminado)
+            self.assertIn("Historial", mensaje.estado.text())
+            ventana.efectos.setChecked(False)
+            self.assertIn("Historial", mensaje.estado.text())
+        b.borrador.setText("Y este es un mensaje nuevo")
+        b.enviar()
+        self.esperar(lambda: len(a.mensajes) == len(b.mensajes) == 2)
+
+    def test_historial_lento_no_duplica_mensajes_ni_reaparece_tras_desconectar(self):
+        a, b = self.ventana("ana"), self.ventana("luis")
+        self.entrar(a, "ana")
+        self.entrar(b, "luis")
+        self.conectar_ventanas(a, b)
+        a.borrador.setText("Mensaje anterior")
+        a.enviar()
+        self.esperar(lambda: len(a.mensajes) == len(b.mensajes) == 1 and not a.tareas)
+        self.esperar(lambda: next(iter(a.mensajes.values())).confirmado)
+        a._desconectar()
+        self.esperar(lambda: not a.ocupado and not b.ocupado)
+        original = contactos.historial
+        for cancelar in (False, True):
+            iniciada, liberar = threading.Event(), threading.Event()
+            def lenta(base, sesion, **kwargs):
+                if sesion["nombre"] == "ana":
+                    iniciada.set()
+                    if not liberar.wait(6):
+                        raise ErrorBlueCrypt("La prueba no liberó la carga del historial.")
+                return original(base, sesion, **kwargs)
+            try:
+                with patch("bluecrypt.grafica.ventana.contactos.historial", side_effect=lenta):
+                    self.conectar_ventanas(a, b, conocido=True, esperar_historial=False)
+                    self.esperar(lambda: iniciada.is_set() and not b.cargando_conversacion)
+                    if cancelar:
+                        a._desconectar()
+                        self.esperar(lambda: not a.ocupado and not b.ocupado)
+                    else:
+                        b.borrador.setText("Llega mientras se carga el historial")
+                        b.enviar()
+                        self.esperar(lambda: bool(a.eventos_pendientes) and not b.tareas)
+                    liberar.set()
+                    self.esperar(lambda: not a.tareas)
+            finally:
+                liberar.set()
+            if cancelar:
+                self.assertFalse(a.mensajes)
+                self.assertFalse(b.mensajes)
+                self.assertEqual(a.titulo_chat.text(), "> esperando conexión")
+            else:
+                self.assertEqual(len(a.mensajes), 2)
+                self.assertEqual([m.texto for m in a.mensajes.values()],
+                                 ["Mensaje anterior", "Llega mientras se carga el historial"])
+                a._desconectar()
+                self.esperar(lambda: not a.ocupado and not b.ocupado)
 
     def test_mensaje_no_verificado_no_se_revela(self):
         ventana = self.ventana("ana")

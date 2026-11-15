@@ -55,3 +55,23 @@ class PruebasContactos(unittest.TestCase):
         sobre["receptor"] = "otro"
         with self.assertRaises(ErrorBlueCrypt):
             contactos.abrir_mensaje(luis, ia, sobre, True)
+
+    def test_historial_filtra_el_contacto_y_conserva_id_fecha_y_cifrado(self):
+        from tests.test_red import sesion
+        ana = self.sesiones[0]
+        luis = contactos.identidad_local(self.sesiones[1])
+        carla = contactos.identidad_local(sesion("carla"))
+        base = self.bases[0]
+        for identidad in (luis, carla):
+            contactos.confiar(base, "ana", identidad)
+        sobre = contactos.crear_mensaje(ana, luis, "Historial de Luis")
+        contactos.guardar_mensaje(base, ana, luis, sobre, False)
+        otro = contactos.crear_mensaje(ana, carla, "Historial de Carla")
+        contactos.guardar_mensaje(base, ana, carla, otro, False)
+        mensajes = contactos.historial(base, ana, nombre_contacto="luis")
+        self.assertNotIn("Historial de Carla", [m["texto"] for m in mensajes])
+        mensaje = next(m for m in mensajes if m["id"] == sobre["id"])
+        self.assertEqual(mensaje["fecha"], sobre["fecha"])
+        self.assertEqual(mensaje["cifrado"], sobre["cifrado"])
+        with self.assertRaises(ErrorBlueCrypt):
+            contactos.historial(base, ana, nombre_contacto="nombre inválido")

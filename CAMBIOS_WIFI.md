@@ -81,6 +81,22 @@ animaciones, rechazo de mensajes y cierre durante el login. Además se probó el
 recorrido visual completo con Bonjour real entre dos instancias del mismo Mac.
 Sigue pendiente repetirlo en nuestros dos equipos físicos.
 
+## Fase 10: limpiamos el chat y recuperamos la conversación
+
+Al desconectar se quitan los mensajes, el borrador y el nombre del contacto de
+la vista. Esto ocurre también cuando el otro Mac cierra la conexión. El historial
+permanece cifrado en la base local.
+
+Al volver a conectar y aceptar, cargamos automáticamente los últimos 150 mensajes
+de ese contacto, verificando sus firmas e integridad. Conservamos sus horas y
+no repetimos las animaciones. Los contactos no se mezclan y los envíos antiguos
+no se presentan como entregados si no conservamos esa confirmación.
+
+La carga se realiza en segundo plano. Si llegan mensajes mientras se lee el
+historial, se incorporan sin duplicados. Si desconectamos, una carga que termine
+más tarde no puede hacer reaparecer la conversación. Tampoco se permite que un
+envío pendiente termine dirigido a una conexión nueva. La suite tiene 110 pruebas.
+
 ## Qué sigue fuera de alcance
 
 No hay canal general, grupos, Bluetooth, entrega con el otro usuario desconectado
