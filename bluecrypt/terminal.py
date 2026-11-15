@@ -113,6 +113,8 @@ def main():
     )
     parser.add_argument("--local", action="store_true",
                         help="Abre el menú antiguo de mensajes en un solo ordenador.")
+    parser.add_argument("--gui", action="store_true",
+                        help="Abre la interfaz gráfica de consola verde (requiere requirements-gui.txt).")
     parser.add_argument("--puerto", type=int, default=0,
                         help="Puerto TCP de escucha; 0 elige uno libre (por defecto).")
     parser.add_argument("--interfaz", help="IPv4 local de la Wi-Fi, para elegir una interfaz concreta.")
@@ -121,6 +123,16 @@ def main():
     argumentos = parser.parse_args()
     if not 0 <= argumentos.puerto <= 65535:
         parser.error("El puerto debe estar entre 0 y 65535.")
+    if argumentos.gui:
+        if argumentos.local:
+            parser.error("--gui utiliza el chat de red y no se combina con --local.")
+        try:
+            from .grafica import iniciar
+            raise SystemExit(iniciar(argumentos))
+        except ModuleNotFoundError as exc:
+            if exc.name and exc.name.startswith("PySide6"):
+                parser.error("Instala la interfaz con: python -m pip install -r requirements-gui.txt")
+            raise
     conexion = None
     sesion = None
     try:
