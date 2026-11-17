@@ -1,4 +1,0 @@
--r requirements.txt
-# Las bibliotecas de enlace de esta versión mantienen compatibilidad con macOS 14.4.
-PySide6-Essentials==6.8.3
-pyinstaller>=6.16,<7

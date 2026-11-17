@@ -1,10 +1,8 @@
-"""Chat Wi-Fi en terminal: un lector de entrada y eventos de red en paralelo."""
+"""Chat Wi-Fi en terminal: teclado en el hilo principal y eventos en paralelo."""
 
 import queue
-import os
-import select
 import sqlite3
-import sys
+import threading
 
 from . import contactos
 from .errores import ErrorBlueCrypt
@@ -49,11 +47,13 @@ class InterfazRed:
                 self.solicitud = evento
                 identidad = evento["identidad"]
                 self.mostrar(f"\nSolicitud de conversación con {identidad['nombre']}.")
+                self.mostrar("Tu huella: " + contactos.huella(self.nodo.identidad))
                 self.mostrar("Huella del contacto: " + contactos.huella(identidad))
                 if evento["conocida"]:
                     self.mostrar("Coincide con el contacto guardado. Usa /aceptar o /rechazar.")
                 else:
-                    self.mostrar("Contacto nuevo. Comparad esta huella con /huella en el otro equipo.")
+                    self.mostrar("Contacto nuevo. Compara tu huella con la del contacto en su equipo,")
+                    self.mostrar("y la huella del contacto con la suya. Usad un canal fiable o hacedlo en persona.")
                     self.mostrar("Solo si coincide, escribe /aceptar VERIFICADA; si no, /rechazar.")
                 self.mostrar("Ambos usuarios deben aceptar. La solicitud caduca en dos minutos.")
             elif tipo == "conectado":
@@ -141,8 +141,6 @@ class InterfazRed:
 
 
 def menu_red(conexion, sesion, argumentos):
-    if os.name == "nt":
-        raise ErrorBlueCrypt("En Windows utiliza la interfaz gráfica: python -m bluecrypt --gui")
     from .terminal import mostrar_detalles, texto_visible
     contactos.preparar(conexion)
     ruta = conexion.execute("PRAGMA database_list").fetchone()[2]
@@ -151,6 +149,16 @@ def menu_red(conexion, sesion, argumentos):
     def mostrar(texto):
         print(texto_visible(texto), flush=True)
     interfaz = InterfazRed(nodo, conexion, sesion, mostrar)
+    detener = threading.Event()
+    bloqueo = threading.RLock()
+
+    def presentar_eventos():
+        while not detener.wait(0.2):
+            with bloqueo:
+                if interfaz.eventos():
+                    print("bluecrypt> ", end="", flush=True)
+
+    presentador = threading.Thread(target=presentar_eventos, name="bluecrypt-eventos")
     try:
         mostrar(f"\nBlueCrypt Wi-Fi | {sesion['nombre']} | puerto TCP {nodo.puerto}")
         if nodo.descubrimiento:
@@ -162,21 +170,23 @@ def menu_red(conexion, sesion, argumentos):
         if argumentos.detalles:
             mostrar_detalles()
         mostrar(AYUDA)
-        print("bluecrypt> ", end="", flush=True)
+        presentador.start()
         while True:
-            if interfaz.eventos():
-                print("bluecrypt> ", end="", flush=True)
-            disponibles, _, _ = select.select([sys.stdin], [], [], 0.2)
-            if not disponibles:
-                continue
-            linea = sys.stdin.readline()
-            if not linea:
-                return
+            # Solo este hilo lee stdin, también en Windows y al volver al login.
             try:
-                if not interfaz.comando(linea.rstrip("\n")):
-                    return
-            except (ErrorBlueCrypt, OSError, sqlite3.Error) as exc:
-                mostrar("No se ha completado la operación: " + str(exc))
-            print("bluecrypt> ", end="", flush=True)
+                linea = input("bluecrypt> ")
+            except EOFError:
+                return
+            with bloqueo:
+                # Atiende solicitudes recién llegadas antes de /aceptar.
+                interfaz.eventos()
+                try:
+                    if not interfaz.comando(linea):
+                        return
+                except (ErrorBlueCrypt, OSError, sqlite3.Error) as exc:
+                    mostrar("No se ha completado la operación: " + str(exc))
     finally:
+        detener.set()
+        if presentador.ident is not None:
+            presentador.join()
         nodo.cerrar()

@@ -16,6 +16,7 @@ class PruebasInterfazRed(unittest.TestCase):
     def setUp(self):
         self.nodo = Mock()
         self.nodo.eventos = queue.Queue()
+        self.nodo.identidad = contactos.identidad_local(sesion("ana"))
         self.salida = []
         self.interfaz = InterfazRed(self.nodo, None, {"nombre": "ana"}, self.salida.append)
 
@@ -28,6 +29,8 @@ class PruebasInterfazRed(unittest.TestCase):
         self.nodo.eventos.put({"tipo": "solicitud", "token": "solicitud",
                                "identidad": self.identidad, "conocida": False})
         self.interfaz.eventos()
+        self.assertIn("Tu huella: " + contactos.huella(self.nodo.identidad), self.salida)
+        self.assertIn("Huella del contacto: " + contactos.huella(self.identidad), self.salida)
         with self.assertRaises(ErrorBlueCrypt):
             self.interfaz.comando("/aceptar")
         self.nodo.responder.assert_not_called()
