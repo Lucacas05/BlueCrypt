@@ -226,16 +226,17 @@ hilo secundario lee el teclado ni accede a la conexión SQLite del menú.
 python -m unittest discover -s tests -v
 ```
 
-Las pruebas usan datos temporales. Cubren cifrado, firmas y paquetes manipulados,
-contraseñas incorrectas, cambios de clave, aceptación mutua, reconexión,
-descubrimiento y persistencia. La prueba de terminal ejecuta dos procesos reales,
+La suite contiene 10 pruebas y usa datos temporales. Comprueba cifrado y firmas,
+rechazo de terceros y paquetes repetidos, registro, contraseñas incorrectas,
+persistencia, cambios de clave y descubrimiento. La prueba de terminal ejecuta
+dos procesos reales,
 compara las huellas mostradas, intercambia mensajes en ambos sentidos, cierra
 sesión, vuelve a iniciar en los mismos procesos y reutiliza los contactos y el
 historial.
 
 En Windows, solo el arnés de esa prueba sustituye la lectura de contraseñas por
 entrada desde una tubería con contraseñas ficticias. El programa interactivo
-conserva `getpass`. Las pruebas exclusivas de permisos POSIX se omiten en Windows.
+conserva `getpass`.
 
 GitHub Actions queda configurado para ejecutar la suite en Linux, Windows y Mac,
 sin compilar ni publicar paquetes de escritorio. Las pruebas de TCP usan

@@ -4,19 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [master]
-    paths:
-      - 'bluecrypt/**'
-      - 'tests/**'
-      - 'requirements.txt'
-      - 'requirements.in'
-      - '.github/workflows/**'
   pull_request:
-    paths:
-      - 'bluecrypt/**'
-      - 'tests/**'
-      - 'requirements.txt'
-      - 'requirements.in'
-      - '.github/workflows/**'
 
 permissions:
   contents: read
