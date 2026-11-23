@@ -29,7 +29,7 @@ def mostrar_detalles():
 
 def registrar(conexion):
     nombre = input("Nuevo usuario (3-30 letras minúsculas, números o _): ")
-    print("Contraseña: entre 12 y 72 bytes UTF-8. Usa una frase larga.")
+    print("Contraseña: entre 12 y 72 caracteres.")
     contrasena = getpass.getpass("Contraseña: ")
     repetida = getpass.getpass("Repite la contraseña: ")
     if contrasena != repetida:

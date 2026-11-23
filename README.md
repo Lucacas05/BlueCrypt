@@ -43,6 +43,38 @@ No hay que elegir el sistema operativo del compañero al conectar.
 
 ## Primera conversación
 
+### Interfaz visual compacta en Mac y Linux
+
+La interfaz visual opcional aparece en un recuadro de hasta 26 filas y 108 columnas
+debajo del comando, conservando la salida anterior de la terminal:
+
+```bash
+python -m pip install -r requirements-tui.txt
+python -m bluecrypt.tui
+```
+
+Permite registrarse, iniciar sesión y chatear con las mismas cuentas de `datos/`.
+Incluye paneles de usuarios, historial verificado y ayuda. La huella permanece
+visible arriba y al verificar contactos, por lo que la interfaz visual no tiene
+el comando `/huella` de la terminal original. Al iniciar
+sesión abre la escucha y el descubrimiento reales. Los comandos de la sección
+siguiente funcionan en el campo `bluecrypt>`. `/salir` cierra la sesión y retira
+el anuncio; `/desconectar` limpia el chat y al reconectar se recuperan los últimos
+150 mensajes verificables del contacto.
+
+Admite `--datos CARPETA`, `--puerto`, `--interfaz` y `--sin-descubrimiento`.
+Usa flechas y Enter para el menú, Tab para
+cambiar de campo. Escape vuelve al panel desde usuarios, ayuda, historial,
+chat y formularios; Ctrl+B también permite volver. En el menú o panel principal,
+Escape muestra la confirmación de salida; otro Escape confirma y muestra una
+breve despedida. Cualquier otra tecla cancela la confirmación.
+Las contraseñas se ocultan al escribir.
+El tamaño se reduce si la ventana es pequeña; los paneles largos permiten
+desplazarse y los campos siguen accesibles. El modo inline de Textual no está
+disponible en Windows; allí se mantiene `python -m bluecrypt`.
+
+### Conectar los dos equipos
+
 1. Conectad ambos equipos a la misma WiFi. La red debe permitir comunicación
    entre clientes. Algunas redes de invitados o universidades la bloquean.
 2. Abrid BlueCrypt en ambos equipos. Elegid **Registrarse** y cread cuentas con
