@@ -1,0 +1,64 @@
+/* Paleta de las referencias: marino, cian, amarillo y estados reales. */
+Screen { background: transparent; padding: 0; }
+Screen:inline { height: 26; max-height: 80vh; border: none; }
+#caja {
+    width: 108; max-width: 100%; height: 26; max-height: 100%;
+    background: #020F1F; color: #EDF2FA;
+}
+#cabecera {
+    height: 3; border: round #20E5EF; padding: 0 1;
+    content-align: left middle; margin-bottom: 1;
+}
+#vistas { height: 1fr; }
+#principal { height: 100%; }
+.panel { border: round #20E5EF; padding: 0 1; height: 100%; }
+#panel-menu { width: 2fr; margin-right: 1; }
+#panel-estado { width: 3fr; }
+.titulo { color: #F6E75A; text-style: bold; height: 2; border-bottom: solid #20E5EF; margin-bottom: 1; }
+#menu { height: auto; background: #020F1F; border: none; padding: 0; }
+#menu > .option-list--option-highlighted { background: #20E5EF; color: #020F1F; text-style: bold; }
+#menu > .option-list--option { padding: 0 1; }
+#estado { height: auto; }
+#formulario { height: 100%; align-horizontal: center; }
+#tarjeta-acceso { width: 94; max-width: 100%; }
+#tarjeta-acceso .titulo { margin-bottom: 0; }
+#subtitulo-formulario { height: 1; margin-bottom: 0; }
+.campo { height: 3; margin-bottom: 0; }
+.campo Label { width: 23; height: 3; content-align: left middle; }
+.campo Input { width: 1fr; height: 3; border: round #20E5EF; background: #020F1F; color: #EDF2FA; padding: 0 2; }
+.campo Input:focus { background: #020F1F; background-tint: transparent; color: #EDF2FA; border: round #20E5EF; }
+.campo Input:focus > .input--placeholder { color: #94A3B8; }
+#botones { height: 3; align-horizontal: center; margin-top: 0; }
+Button { width: 14; min-width: 14; height: 3; margin-right: 2; border: round #20E5EF; background: #020F1F; color: #EDF2FA; }
+Button:focus { text-style: bold; border: round #F6E75A; background-tint: transparent; }
+#confirmar { background: #020F1F; color: #20E5EF; }
+.registro #confirmar { color: #39EE9B; }
+#red { height: 100%; }
+#direcciones, #huella-resumen { height: auto; max-height: 3; color: #C3DBE8; }
+#red-vistas { height: 1fr; margin-top: 1; }
+#dashboard { height: 100%; }
+#estado-red { width: 1fr; margin-right: 1; }
+#comandos-panel { width: 2fr; }
+#estado-red-texto { height: auto; }
+#comandos, #detalle { height: auto; }
+#detalle-panel { height: 100%; }
+#chat { height: 100%; background: #020F1F; border: round #20E5EF; padding: 0 1; }
+#entrada-red { height: 3; margin-top: 0; }
+#prompt { width: 12; color: #20E5EF; text-style: bold; height: 3; content-align: left middle; }
+#linea { width: 1fr; height: 3; background: #020F1F; color: #EDF2FA; border: none; padding: 1 0; }
+#aviso { display: none; height: auto; max-height: 4; border: round #F6E75A; color: #F6E75A; padding: 0 1; }
+#aviso.visible { display: block; }
+#aviso.error { color: #FF6B79; background: #291826; border: round #FF6B79; }
+#atajos { height: 3; border: round #20E5EF; padding: 0 1; content-align: center middle; margin-top: 1; }
+#salida-contenedor { display: none; height: 1fr; align-horizontal: center; }
+#salida-panel { width: 96; max-width: 100%; height: 1fr; margin: 1 0; border: round #20E5EF; padding: 0 1; }
+#titulo-salida { margin-bottom: 0; }
+#salida { height: 1fr; content-align: center middle; text-align: center; overflow-y: auto; }
+#atajos-salida { height: 2; border-top: dashed #20E5EF; content-align: center middle; }
+.saliendo #vistas, .saliendo #aviso, .saliendo #atajos { display: none; }
+.saliendo #salida-contenedor { display: block; }
+.estrecha #panel-estado { display: none; }
+.estrecha #panel-menu { width: 100%; margin-right: 0; }
+.estrecha #estado-red { display: none; }
+.estrecha .campo Label { width: 15; }
+.estrecha #cabecera { padding: 0; }

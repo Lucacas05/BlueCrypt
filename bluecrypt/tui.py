@@ -1,0 +1,552 @@
+"""Interfaz visual inline: autenticación, comandos y chat cifrado existentes."""
+
+import argparse
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from pathlib import Path
+import sqlite3
+
+from rich.text import Text
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.widgets import Button, ContentSwitcher, Input, Label, OptionList, RichLog, Static
+from textual.widgets.option_list import Option
+
+from bluecrypt import servicio
+from bluecrypt.errores import ErrorBlueCrypt
+from bluecrypt.terminal import texto_visible
+from bluecrypt.tui_red import RedVisual
+
+
+COMANDOS = [
+    ("/usuarios", "Actualizar los usuarios anunciados"),
+    ("/conectar NUMERO", "Solicitar una conversación"),
+    ("/ip DIRECCION PUERTO", "Conectar manualmente por IP"),
+    ("/aceptar VERIFICADA", "Aceptar tras comparar las huellas"),
+    ("/aceptar", "Aceptar un contacto ya verificado"),
+    ("/rechazar", "Rechazar la solicitud pendiente"),
+    ("/historial", "Leer el historial verificado"),
+    ("/desconectar", "Terminar la conversación"),
+    ("/ayuda", "Mostrar todos los comandos"),
+    ("/salir", "Cerrar sesión y retirar el anuncio"),
+]
+
+AYUDA_VISUAL = "\n".join(f"{comando:<24} {descripcion}" for comando, descripcion in COMANDOS)
+AYUDA_VISUAL += "\n\nEscribe un texto sin / para enviarlo al contacto conectado."
+
+
+def texto_seguro(texto, estilo=None):
+    return Text(texto_visible(texto), style=estilo or "")
+
+
+class ConfirmacionSalida(Static):
+    can_focus = True
+
+    def on_key(self, evento) -> None:
+        evento.stop()
+        evento.prevent_default()
+        if evento.key != "escape":
+            self.app.cancelar_salida()
+
+
+class BlueCryptApp(App):
+    """Una caja bajo el prompt; nunca activa la pantalla alternativa."""
+
+    CSS_PATH = "tui.tcss"
+    BINDINGS = [
+        Binding("escape", "escapar", "Volver / salir", priority=True),
+        Binding("ctrl+b", "volver", "Volver"),
+        Binding("ctrl+c,ctrl+q", "cancelar_salida", show=False, priority=True),
+    ]
+    INLINE_PADDING = 1
+
+    def __init__(self, datos: Path | None = None, *, puerto=0, interfaz=None, descubrir=True):
+        super().__init__()
+        self.ruta_base = (datos or Path(__file__).resolve().parent.parent / "datos") / "bluecrypt.db"
+        self.opciones_red = dict(puerto=puerto, interfaz=interfaz, descubrir=descubrir)
+        self.sesion = None
+        self.red = None
+        self.ejecutor = None
+        self.info_red = {}
+        self.token = None
+        self.contacto = None
+        self.estado_chat = "Desconectado"
+        self.ids_mensajes = set()
+        self.procesando_red = False
+        self.modo = "login"
+        self.ocupada = False
+        self.salida_pendiente = False
+        self.despidiendose = False
+        self.foco_anterior = None
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="caja"):
+            yield Static(id="cabecera")
+            with ContentSwitcher(initial="principal", id="vistas"):
+                with Horizontal(id="principal"):
+                    with Vertical(classes="panel", id="panel-menu"):
+                        yield Static("▸ MENÚ PRINCIPAL", classes="titulo")
+                        yield OptionList(
+                            Option("1. Registrarse", id="registro"),
+                            Option("2. Iniciar sesión", id="login"),
+                            Option("3. Salir", id="salir"), id="menu",
+                        )
+                    with Vertical(classes="panel", id="panel-estado"):
+                        yield Static("📶 ESTADO DEL SISTEMA", classes="titulo")
+                        yield Static(id="estado")
+                with Vertical(id="formulario"):
+                    with VerticalScroll(classes="panel", id="tarjeta-acceso"):
+                        yield Static(id="titulo-formulario", classes="titulo")
+                        yield Static(id="subtitulo-formulario")
+                        with Horizontal(classes="campo"):
+                            yield Label("👤 Usuario:")
+                            yield Input(placeholder="Usuario", id="nombre")
+                        with Horizontal(classes="campo"):
+                            yield Label("🔒 Contraseña:")
+                            yield Input(placeholder="Contraseña", password=True, id="clave")
+                        with Horizontal(classes="campo", id="fila-repetida"):
+                            yield Label("🔒 Repite contraseña:")
+                            yield Input(password=True, id="repetida")
+                        with Horizontal(id="botones"):
+                            yield Button("▸ Entrar", id="confirmar")
+                            yield Button("× Cancelar", id="cancelar")
+                with Vertical(id="red"):
+                    yield Static(id="direcciones", markup=False)
+                    yield Static(id="huella-resumen", markup=False)
+                    with ContentSwitcher(initial="dashboard", id="red-vistas"):
+                        with Horizontal(id="dashboard"):
+                            with Vertical(classes="panel", id="estado-red"):
+                                yield Static("📶 ESTADO", classes="titulo")
+                                yield Static(id="estado-red-texto")
+                            with VerticalScroll(classes="panel", id="comandos-panel"):
+                                yield Static("▸ COMANDOS", classes="titulo")
+                                yield Static(id="comandos")
+                        with VerticalScroll(classes="panel", id="detalle-panel"):
+                            yield Static(id="titulo-detalle", classes="titulo")
+                            yield Static(id="detalle", markup=False)
+                        yield RichLog(id="chat", wrap=True, markup=False, highlight=False, max_lines=1000)
+                    with Horizontal(id="entrada-red"):
+                        yield Static("bluecrypt>", id="prompt")
+                        yield Input(placeholder="/usuarios, /ayuda o un mensaje…", id="linea")
+            yield Static("", id="aviso", markup=False)
+            yield Static(id="atajos")
+            with Horizontal(id="salida-contenedor"):
+                with Vertical(id="salida-panel"):
+                    yield Static("⇥ CONFIRMAR SALIDA", classes="titulo", id="titulo-salida")
+                    yield ConfirmacionSalida("", id="salida", markup=False)
+                    yield Static(id="atajos-salida")
+
+    def cabecera(self, titulo="Chat Wi-Fi cifrado") -> None:
+        texto = Text.assemble((">_  ", "bold #F6E75A"), ("BlueCrypt", "bold #20E5EF"), (" | " + titulo, "#EDF2FA"))
+        self.query_one("#cabecera", Static).update(texto)
+
+    def atajos(self, formulario=False) -> None:
+        pares = [("Tab", "Campos"), ("Enter", "Confirmar"), ("Ctrl+B", "Volver")] if formulario else [("↑↓", "Navegar"), ("Enter", "Seleccionar")]
+        if self.sesion is not None and not formulario:
+            pares = [("Enter", "Enviar"), ("Ctrl+B", "Panel")]
+        texto = Text()
+        interna = formulario or (
+            self.sesion is not None
+            and self.query_one("#red-vistas", ContentSwitcher).current != "dashboard"
+        )
+        for tecla, accion in [*pares, ("Esc", "Volver" if interna else "Salir")]:
+            texto.append(f"[{tecla}]", style="bold #F6E75A")
+            texto.append(f" {accion}   ")
+        self.query_one("#atajos", Static).update(texto)
+
+    def on_mount(self) -> None:
+        self.cabecera()
+        self.atajos()
+        self.actualizar_estado()
+        self.query_one("#menu", OptionList).highlighted = 0
+        self.query_one("#menu").focus()
+        comandos = Text()
+        for comando, descripcion in COMANDOS:
+            comandos.append(comando.ljust(24), style="bold #20E5EF")
+            comandos.append(descripcion + "\n")
+        self.query_one("#comandos", Static).update(comandos)
+        self.adaptar_ancho(self.size.width)
+        self.set_interval(0.2, self.recoger_eventos)
+
+    def on_resize(self, evento) -> None:
+        self.adaptar_ancho(evento.size.width)
+
+    def adaptar_ancho(self, ancho) -> None:
+        if self.is_mounted:
+            self.query_one("#caja").set_class(ancho < 65, "estrecha")
+
+    def avisar(self, texto, error=False) -> None:
+        aviso = self.query_one("#aviso", Static)
+        aviso.update(texto_seguro(texto))
+        aviso.set_class(bool(texto), "visible")
+        aviso.set_class(error, "error")
+
+    def limpiar_claves(self) -> None:
+        for identificador in ("#clave", "#repetida"):
+            self.query_one(identificador, Input).value = ""
+
+    def action_volver(self) -> None:
+        if self.ocupada or self.salida_pendiente:
+            return
+        self.limpiar_claves()
+        self.avisar("")
+        if self.sesion is not None:
+            self.query_one("#vistas", ContentSwitcher).current = "red"
+            self.query_one("#red-vistas", ContentSwitcher).current = "dashboard"
+            self.cabecera(f"Wi-Fi | {self.sesion['nombre']} | TCP {self.info_red.get('puerto', '—')}")
+            self.query_one("#linea").focus()
+        else:
+            self.query_one("#vistas", ContentSwitcher).current = "principal"
+            self.cabecera()
+            self.query_one("#menu").focus()
+        self.atajos()
+
+    async def action_quit(self) -> None:
+        await self.action_solicitar_salida()
+
+    async def action_escapar(self) -> None:
+        if self.salida_pendiente:
+            await self.action_solicitar_salida()
+            return
+        vista = self.query_one("#vistas", ContentSwitcher).current
+        if vista == "formulario" or (
+            vista == "red"
+            and self.query_one("#red-vistas", ContentSwitcher).current != "dashboard"
+        ):
+            self.action_volver()
+            return
+        await self.action_solicitar_salida()
+
+    async def action_solicitar_salida(self) -> None:
+        if self.despidiendose:
+            return
+        if self.ocupada or self.procesando_red:
+            self.avisar("Terminando la operación… espera un momento.")
+            return
+        if self.salida_pendiente:
+            self.despidiendose = True
+            self.limpiar_claves()
+            self.query_one("#salida", Static).update("Cerrando BlueCrypt…\n\nTus secretos se quedan aquí. Yo me voy a por un café.\n\n¡Hasta la próxima!")
+            self.query_one("#titulo-salida", Static).update("🔒 HASTA LA PRÓXIMA")
+            self.query_one("#atajos-salida", Static).update("")
+            await self.cerrar_red()
+            self.set_timer(1.6, self.exit)
+            return
+        self.salida_pendiente = True
+        self.foco_anterior = self.focused
+        texto = Text(justify="center")
+        texto.append("   ╭────╮   \n   │    │   \n ╭─┴────┴─╮ \n │  ^  ^  │ \n │   ◡    │ \n ╰────────╯ ", style="#20E5EF")
+        texto.append("\n\n¿Seguro que quieres salir?\n\n", style="bold #20E5EF")
+        texto.append("BlueCrypt todavía no está listo para superarte.\n\n")
+        texto.append("Pulsa ")
+        texto.append("Esc", style="bold #F6E75A")
+        texto.append(" otra vez para cerrar la misión.\n")
+        texto.append("Cualquier otra tecla le da otra oportunidad a esta historia.")
+        self.query_one("#salida", Static).update(texto)
+        self.query_one("#titulo-salida", Static).update("⇥ CONFIRMAR SALIDA")
+        self.query_one("#atajos-salida", Static).update(
+            Text.assemble(("[Esc]", "bold #F6E75A"), " Confirmar salida  │  ",
+                          ("[Cualquier tecla]", "bold #F6E75A"), " Cancelar y continuar")
+        )
+        self.query_one("#caja").add_class("saliendo")
+        self.query_one("#salida").focus()
+
+    def action_cancelar_salida(self) -> None:
+        self.cancelar_salida()
+
+    def cancelar_salida(self) -> None:
+        if not self.salida_pendiente or self.despidiendose:
+            return
+        self.salida_pendiente = False
+        self.query_one("#caja").remove_class("saliendo")
+        if self.foco_anterior is not None:
+            self.foco_anterior.focus()
+        self.foco_anterior = None
+
+    def liberar_sesion(self) -> None:
+        """Limpieza de respaldo si el bucle termina inesperadamente."""
+        if self.red is not None and self.ejecutor is not None:
+            self.ejecutor.submit(self.red.cerrar).result()
+            self.red = None
+        if self.ejecutor is not None:
+            self.ejecutor.shutdown(wait=True)
+            self.ejecutor = None
+        if self.sesion is not None:
+            servicio.cerrar_sesion(self.sesion)
+            self.sesion = None
+
+    async def cerrar_red(self) -> None:
+        self.ocupada = True
+        try:
+            if self.red is not None:
+                red, self.red = self.red, None
+                await self.en_hilo(red.cerrar)
+            self.liberar_sesion()
+            self.token = self.contacto = None
+            self.estado_chat = "Desconectado"
+            self.info_red = {}
+            self.ids_mensajes.clear()
+            self.query_one("#chat", RichLog).clear()
+            self.query_one("#linea", Input).value = ""
+        finally:
+            self.ocupada = False
+
+    async def en_hilo(self, funcion, *args):
+        if self.ejecutor is None:
+            self.ejecutor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bluecrypt-tui")
+        return await asyncio.get_running_loop().run_in_executor(self.ejecutor, partial(funcion, *args))
+
+    async def on_option_list_option_selected(self, evento: OptionList.OptionSelected) -> None:
+        opcion = evento.option.id
+        self.avisar("")
+        if opcion == "salir":
+            await self.action_solicitar_salida()
+        elif opcion in ("registro", "login"):
+            self.modo = opcion
+            registro = opcion == "registro"
+            self.limpiar_claves()
+            self.query_one("#nombre", Input).value = ""
+            self.query_one("#nombre", Input).placeholder = "3–30 letras, números o _" if registro else "Usuario"
+            self.query_one("#clave", Input).placeholder = "Entre 12 y 72 bytes UTF-8" if registro else "Contraseña"
+            self.query_one("#fila-repetida").display = registro
+            self.query_one("#tarjeta-acceso").set_class(registro, "registro")
+            self.query_one("#titulo-formulario", Static).update("👤 REGISTRAR USUARIO" if registro else "🔒 INICIAR SESIÓN")
+            self.query_one("#subtitulo-formulario", Static).update("Crea una nueva cuenta en BlueCrypt." if registro else "Accede a tu cuenta de BlueCrypt.")
+            self.query_one("#confirmar", Button).label = "✓ Registrar" if registro else "▸ Entrar"
+            self.query_one("#vistas", ContentSwitcher).current = "formulario"
+            self.cabecera()
+            self.atajos(formulario=True)
+            self.query_one("#nombre").focus()
+
+    def actualizar_estado(self) -> None:
+        nombre = self.sesion["nombre"] if self.sesion is not None else "Sin iniciar"
+        texto = Text()
+        texto.append("📶 Red:     ")
+        texto.append("Escuchando" if self.red else "Sin sesión", style="#39EE9B" if self.red else "#F6E75A")
+        texto.append("\n\n🔒 Cifrado: ")
+        texto.append("Activo (AES-256)" if self.estado_chat == "Conectado" else "Sin conversación", style="#39EE9B" if self.estado_chat == "Conectado" else "#F6E75A")
+        texto.append("\n\n👤 Sesión:  ")
+        texto.append(nombre, style="#39EE9B" if self.sesion else "#F6E75A")
+        texto.append("\n\nChat:    " + self.estado_chat)
+        if self.contacto:
+            texto.append(" · " + self.contacto)
+        self.query_one("#estado", Static).update(texto)
+        self.query_one("#estado-red-texto", Static).update(texto.copy())
+
+    def operar(self, modo, nombre, clave):
+        conexion = servicio.abrir_base(self.ruta_base)
+        try:
+            if modo == "registro":
+                servicio.registrar_usuario(conexion, nombre, clave)
+                return None
+            return servicio.iniciar_sesion(conexion, nombre, clave)
+        finally:
+            conexion.close()
+
+    async def on_button_pressed(self, evento: Button.Pressed) -> None:
+        if evento.button.id == "confirmar":
+            await self.confirmar()
+        elif evento.button.id == "cancelar":
+            self.action_volver()
+
+    async def on_input_submitted(self, evento: Input.Submitted) -> None:
+        if evento.input.id == "linea":
+            await self.ejecutar_linea()
+            return
+        siguiente = {"nombre": "clave", "clave": "repetida" if self.modo == "registro" else None}
+        destino = siguiente.get(evento.input.id)
+        if destino:
+            self.query_one(f"#{destino}").focus()
+        else:
+            await self.confirmar()
+
+    async def confirmar(self) -> None:
+        if self.ocupada:
+            return
+        nombre = self.query_one("#nombre", Input).value
+        clave = self.query_one("#clave", Input).value
+        if self.modo == "registro" and clave != self.query_one("#repetida", Input).value:
+            self.avisar("Las contraseñas no coinciden.", error=True)
+            self.limpiar_claves()
+            self.query_one("#clave").focus()
+            return
+        self.ocupada = True
+        formulario = self.query_one("#formulario")
+        formulario.disabled = True
+        self.avisar("Procesando…")
+        correcto = False
+        try:
+            self.sesion = await asyncio.to_thread(self.operar, self.modo, nombre, clave)
+            if self.sesion is not None:
+                self.red = await self.en_hilo(partial(RedVisual, self.sesion, self.ruta_base, **self.opciones_red))
+                self.info_red = await self.en_hilo(self.red.inicio)
+            correcto = True
+        except ErrorBlueCrypt as error:
+            self.avisar(str(error), error=True)
+            self.liberar_sesion()
+        except (sqlite3.Error, OSError):
+            self.avisar("No se ha podido abrir el almacén o la escucha de red.", error=True)
+            self.liberar_sesion()
+        finally:
+            clave = None
+            self.limpiar_claves()
+            formulario.disabled = False
+            self.ocupada = False
+        if correcto:
+            self.action_volver()
+            self.actualizar_estado()
+            if self.sesion is None:
+                self.avisar("Cuenta creada. Ya puedes iniciar sesión.")
+            else:
+                direcciones = ", ".join(self.info_red["direcciones"]) or "Sin anuncio Bonjour; conecta por /ip"
+                self.query_one("#direcciones", Static).update(texto_seguro("📶 Direcciones anunciadas: " + direcciones))
+                self.query_one("#huella-resumen", Static).update(texto_seguro("🔒 Tu huella: " + self.info_red["huella"]))
+                if self.info_red["aviso"]:
+                    self.avisar(self.info_red["aviso"])
+        else:
+            self.query_one("#clave").focus()
+
+    def detalle(self, titulo, texto, centrado=False) -> None:
+        self.query_one("#titulo-detalle", Static).update(texto_seguro(titulo, "bold #20E5EF"))
+        self.query_one("#detalle", Static).update(texto_seguro(texto))
+        self.query_one("#detalle").styles.text_align = "center" if centrado else "left"
+        self.query_one("#red-vistas", ContentSwitcher).current = "detalle-panel"
+        self.query_one("#detalle-panel").scroll_home(animate=False)
+        self.cabecera(titulo)
+        self.atajos()
+
+    async def ejecutar_linea(self) -> None:
+        campo = self.query_one("#linea", Input)
+        linea = campo.value
+        if not linea.strip() or self.red is None or self.procesando_red or self.ocupada:
+            return
+        self.procesando_red = True
+        campo.disabled = True
+        self.avisar("")
+        try:
+            # Primero recibe las solicitudes que hayan llegado antes de /aceptar.
+            self.mostrar_eventos(await self.en_hilo(self.red.eventos))
+            comando = linea.split()[0] if linea.startswith("/") else ""
+            if linea.strip() == "/salir":
+                await self.cerrar_red()
+                self.action_volver()
+                self.actualizar_estado()
+                self.avisar("Sesión cerrada. Has dejado de anunciarte en la red.")
+                campo.value = ""
+                return
+            salida = await self.en_hilo(self.red.comando, linea, self.token)
+            campo.value = ""
+            if comando == "/usuarios":
+                vacia = len(self.red.interfaz.lista) == 0
+                texto = "\n\nNo hay anuncios todavía.\n\nEspera unos segundos y usa /usuarios.\nSi no aparecen: /ip DIRECCION PUERTO.\n\nIdentidad pendiente de verificar." if vacia else "\n".join(salida)
+                self.detalle("👥 USUARIOS ANUNCIADOS EN LA RED", texto, centrado=vacia)
+            elif comando == "/historial":
+                self.detalle("📜 Historial de red verificado", "\n\n".join(salida), centrado=len(salida) == 2)
+            elif comando == "/ayuda":
+                self.detalle("ⓘ Comandos disponibles", AYUDA_VISUAL)
+            elif comando:
+                self.avisar("\n".join(salida))
+                if comando in ("/ip", "/conectar"):
+                    self.estado_chat = "Conectando"
+                elif comando == "/desconectar":
+                    self.terminar_conversacion()
+            self.mostrar_eventos(await self.en_hilo(self.red.eventos))
+            self.actualizar_estado()
+        except (ErrorBlueCrypt, sqlite3.Error, OSError) as error:
+            self.avisar(str(error), error=True)
+        finally:
+            self.procesando_red = False
+            campo.disabled = False
+            if self.red is not None and not self.salida_pendiente:
+                campo.focus()
+
+    async def recoger_eventos(self) -> None:
+        if self.red is None or self.procesando_red or self.ocupada or self.despidiendose:
+            return
+        self.procesando_red = True
+        try:
+            self.mostrar_eventos(await self.en_hilo(self.red.eventos))
+        except (ErrorBlueCrypt, OSError, sqlite3.Error) as error:
+            self.avisar(str(error), error=True)
+        finally:
+            self.procesando_red = False
+
+    def escribir_chat(self, texto, estilo=None) -> None:
+        self.query_one("#chat", RichLog).write(texto_seguro(texto, estilo))
+
+    def terminar_conversacion(self) -> None:
+        self.token = self.contacto = None
+        self.estado_chat = "Desconectado"
+        self.ids_mensajes.clear()
+        self.query_one("#chat", RichLog).clear()
+        self.query_one("#linea", Input).value = ""
+        self.query_one("#red-vistas", ContentSwitcher).current = "dashboard"
+        if self.sesion is not None:
+            self.cabecera(f"Wi-Fi | {self.sesion['nombre']} | TCP {self.info_red.get('puerto', '—')}")
+        self.atajos()
+
+    def mostrar_eventos(self, eventos) -> None:
+        for evento in eventos:
+            tipo = evento["tipo"]
+            if tipo == "solicitud":
+                self.token = evento["token"]
+                self.contacto = evento["identidad"]["nombre"]
+                self.estado_chat = "Pendiente de verificar"
+                from .contactos import huella
+                instrucciones = "Contacto ya guardado: /aceptar" if evento["conocida"] else "Compara ambas huellas por un canal fiable.\nSolo si coinciden: /aceptar VERIFICADA"
+                self.detalle("Verificar contacto: " + self.contacto, "Tu huella:\n" + self.info_red["huella"] + "\n\nHuella del contacto:\n" + huella(evento["identidad"]) + "\n\n" + instrucciones + "\n/rechazar para cancelar. Ambos debéis aceptar.")
+            elif evento.get("token") != self.token and not (
+                tipo == "fin" and self.token is None and self.estado_chat == "Conectando"
+            ):
+                continue
+            elif tipo == "conectado":
+                self.contacto = evento["nombre"]
+                self.estado_chat = "Conectado"
+                self.ids_mensajes.clear()
+                self.query_one("#chat", RichLog).clear()
+                for mensaje in evento.get("historial", []):
+                    self.ids_mensajes.add(mensaje["id"])
+                    self.escribir_chat(f"{mensaje['fecha']} · {mensaje['emisor']}: {mensaje['texto']}")
+                self.escribir_chat("Conectado con " + self.contacto + ". Firma e integridad verificadas en cada mensaje.", "#39EE9B")
+                self.query_one("#red-vistas", ContentSwitcher).current = "chat"
+                self.cabecera("Chat con " + self.contacto)
+                self.atajos()
+                if evento.get("error_historial"):
+                    self.avisar(evento["error_historial"], error=True)
+            elif tipo in ("mensaje", "enviado"):
+                if evento["id"] not in self.ids_mensajes:
+                    self.ids_mensajes.add(evento["id"])
+                    autor = "Tú" if tipo == "enviado" else evento["nombre"]
+                    self.escribir_chat(f"{autor}: {evento['texto']}", "#20E5EF" if tipo == "enviado" else "#EDF2FA")
+                    self.escribir_chat("  Esperando confirmación" if tipo == "enviado" else "  ✓ Firma e integridad verificadas", "#F6E75A" if tipo == "enviado" else "#39EE9B")
+                self.query_one("#red-vistas", ContentSwitcher).current = "chat"
+                self.atajos()
+            elif tipo == "entregado":
+                self.escribir_chat("✓ Recepción confirmada: " + evento["id"][:8], "#39EE9B")
+            elif tipo == "fin":
+                self.terminar_conversacion()
+                self.avisar("Conversación terminada: " + evento["motivo"])
+        if eventos:
+            self.actualizar_estado()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="BlueCrypt: interfaz compacta en la terminal.")
+    parser.add_argument("--datos", type=Path, help="Carpeta de cuentas y claves.")
+    parser.add_argument("--puerto", type=int, default=0)
+    parser.add_argument("--interfaz", help="IPv4 local de escucha.")
+    parser.add_argument("--sin-descubrimiento", action="store_true")
+    argumentos = parser.parse_args()
+    if not 0 <= argumentos.puerto <= 65535:
+        parser.error("El puerto debe estar entre 0 y 65535.")
+    app = BlueCryptApp(argumentos.datos, puerto=argumentos.puerto, interfaz=argumentos.interfaz, descubrir=not argumentos.sin_descubrimiento)
+    try:
+        app.run(inline=True)
+    finally:
+        app.liberar_sesion()
+
+
+if __name__ == "__main__":
+    main()
