@@ -24,9 +24,11 @@ from .errores import ErrorBlueCrypt
 
 
 MAX_PAQUETE = 128 * 1024
+# Este prefijo distingue las firmas de red de las firmas de los sobres.
 DOMINIO = b"BlueCrypt/red/v1\x00"
 
 
+# Construye el objeto JSON y rechaza los campos que aparecen más de una vez.
 def _sin_duplicados(pares):
     resultado = {}
     for clave, valor in pares:
@@ -36,7 +38,9 @@ def _sin_duplicados(pares):
     return resultado
 
 
+# Lee del socket los bytes pedidos y controla el plazo y el cierre de la conexión.
 def _leer_exactos(canal, cantidad, plazo=None):
+    # TCP puede entregar un paquete en varios trozos, así que vamos juntando los bytes.
     datos = bytearray()
     while len(datos) < cantidad:
         if plazo is not None and time.monotonic() > plazo:
@@ -53,7 +57,9 @@ def _leer_exactos(canal, cantidad, plazo=None):
     return bytes(datos)
 
 
+# Lee la longitud y el contenido de un paquete TCP y comprueba que sea un objeto JSON.
 def recibir_paquete(canal, plazo=None):
+    # Los primeros cuatro bytes indican cuánto ocupa el JSON. Revisamos el límite antes de leerlo.
     longitud = struct.unpack("!I", _leer_exactos(canal, 4, plazo))[0]
     if not 1 <= longitud <= MAX_PAQUETE:
         raise ErrorBlueCrypt("El paquete de red supera el tamaño permitido.")
@@ -67,6 +73,7 @@ def recibir_paquete(canal, plazo=None):
     return paquete
 
 
+# Manda el objeto JSON precedido de su longitud para que el otro equipo pueda leerlo.
 def enviar_paquete(canal, paquete):
     cuerpo = json_bytes(paquete)
     if not 1 <= len(cuerpo) <= MAX_PAQUETE:
@@ -74,6 +81,7 @@ def enviar_paquete(canal, paquete):
     canal.sendall(struct.pack("!I", len(cuerpo)) + cuerpo)
 
 
+# Firma los datos del protocolo con la clave privada de la sesión.
 def _firmar(sesion, datos):
     firma = sesion["privada_firma"].sign(
         DOMINIO + json_bytes(datos), cripto.padding_firma(), hashes.SHA256()
@@ -81,6 +89,7 @@ def _firmar(sesion, datos):
     return base64.b64encode(firma).decode("ascii")
 
 
+# Comprueba la firma de red con la clave pública del contacto.
 def _verificar(identidad, datos, firma):
     try:
         valor = cripto.decodificar_base64(firma, "firma de red", 256, 256)
@@ -91,6 +100,7 @@ def _verificar(identidad, datos, firma):
         raise ErrorBlueCrypt("La firma del protocolo de red no es válida.") from exc
 
 
+# Revisa la versión del protocolo, el reto y la identidad del primer paquete.
 def _validar_saludo(datos):
     if not isinstance(datos, dict) or set(datos) != {"version", "identidad", "reto"}:
         raise ErrorBlueCrypt("El saludo de red no es válido.")
@@ -105,6 +115,7 @@ def _validar_saludo(datos):
 class Canal:
     """Una conexión. Un lector y envíos protegidos por un bloqueo."""
 
+    # Prepara el socket de una conversación y los contadores de sus paquetes.
     def __init__(self, canal, sesion, iniciador):
         self.socket = canal
         self.sesion = sesion
@@ -117,7 +128,9 @@ class Canal:
         self.iniciador = iniciador
         self.socket.settimeout(0.5)
 
+    # Intercambia saludos y verifica la firma del otro equipo sobre esos datos.
     def identificar(self):
+        # Cada equipo manda sus claves públicas y un reto nuevo para esta conexión.
         local = {"version": 1, "identidad": identidad_local(self.sesion),
                  "reto": os.urandom(32).hex()}
         enviar_paquete(self.socket, local)
@@ -126,25 +139,32 @@ class Canal:
         self.remota = remoto["identidad"]
         if self.remota["nombre"] == local["identidad"]["nombre"]:
             raise ErrorBlueCrypt("Elegid nombres de usuario distintos en cada equipo.")
-        inicio, respuesta = (local, remoto) if self.iniciador else (remoto, local)
+        # Ordenamos los saludos por rol para que los dos calculen el mismo ID de sesión.
+        if self.iniciador:
+            inicio, respuesta = local, remoto
+            rol_local, rol_remoto = "iniciador", "receptor"
+        else:
+            inicio, respuesta = remoto, local
+            rol_local, rol_remoto = "receptor", "iniciador"
         transcripcion = {"tipo": "identificacion", "iniciador": inicio,
                          "receptor": respuesta}
         self.id_sesion = hashlib.sha256(json_bytes(transcripcion)).hexdigest()
-        rol = "iniciador" if self.iniciador else "receptor"
         enviar_paquete(self.socket, {"firma": _firmar(self.sesion, {
-            "transcripcion": transcripcion, "rol": rol,
+            "transcripcion": transcripcion, "rol": rol_local,
         })})
         prueba = recibir_paquete(self.socket, time.monotonic() + 15)
         if set(prueba) != {"firma"}:
             raise ErrorBlueCrypt("La prueba de identidad no es válida.")
-        _verificar(self.remota, {"transcripcion": transcripcion,
-                                "rol": "receptor" if self.iniciador else "iniciador"},
-                   prueba["firma"])
+        # Esta firma demuestra que el otro equipo tiene la privada de la clave que anunció.
+        datos_firmados = {"transcripcion": transcripcion, "rol": rol_remoto}
+        _verificar(self.remota, datos_firmados, prueba["firma"])
         return dict(self.remota)
 
+    # Intercambia las decisiones firmadas y abre el chat cuando ambos aceptan.
     def confirmar(self, aceptar):
         if self.remota is None:
             raise ErrorBlueCrypt("Primero hay que identificar al contacto.")
+        # Firmamos la decisión con el ID de sesión para que solo valga en esta conexión.
         datos = {"tipo": "aceptacion", "sesion": self.id_sesion,
                  "nombre": self.sesion["nombre"], "aceptar": bool(aceptar)}
         enviar_paquete(self.socket, {"datos": datos, "firma": _firmar(self.sesion, datos)})
@@ -160,15 +180,18 @@ class Canal:
             raise ErrorBlueCrypt("El otro usuario ha rechazado la conversación.")
         self._aceptado = True
 
+    # Firma y envía un mensaje o recibo con el siguiente número de secuencia.
     def enviar(self, tipo, contenido):
         if not self._aceptado or tipo not in ("mensaje", "recibo"):
             raise ErrorBlueCrypt("La conversación no está aceptada.")
+        # El bloqueo mantiene en orden los envíos y su contador.
         with self._bloqueo:
             datos = {"tipo": tipo, "sesion": self.id_sesion,
                      "secuencia": self._envios, "contenido": contenido}
             enviar_paquete(self.socket, {"datos": datos, "firma": _firmar(self.sesion, datos)})
             self._envios += 1
 
+    # Lee un mensaje o recibo y comprueba su firma, su sesión y su orden.
     def recibir(self):
         if not self._aceptado:
             raise ErrorBlueCrypt("La conversación no está aceptada.")
@@ -179,6 +202,7 @@ class Canal:
         if not isinstance(datos, dict) or set(datos) != {"tipo", "sesion", "secuencia", "contenido"}:
             raise ErrorBlueCrypt("El mensaje de red no es válido.")
         _verificar(self.remota, datos, paquete["firma"])
+        # Tiene que ser el siguiente paquete esperado de esta sesión.
         if (datos["sesion"] != self.id_sesion or type(datos["secuencia"]) is not int
                 or datos["secuencia"] != self._recibidos
                 or datos["tipo"] not in ("mensaje", "recibo")):
@@ -186,6 +210,7 @@ class Canal:
         self._recibidos += 1
         return datos["tipo"], datos["contenido"]
 
+    # Cierra el socket de la conversación para terminar la comunicación.
     def cerrar(self):
         try:
             self.socket.shutdown(socket.SHUT_RDWR)

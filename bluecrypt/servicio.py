@@ -6,7 +6,6 @@ sesión; la contraseña no se guarda en la sesión.
 """
 
 import os
-import re
 import sqlite3
 from pathlib import Path
 
@@ -14,9 +13,7 @@ from bluecrypt import criptografia
 from bluecrypt.errores import ErrorBlueCrypt
 
 
-_PATRON_NOMBRE = re.compile(r"[a-z0-9_]{3,30}")
-
-
+# Prepara la carpeta y el archivo de la base con permisos privados en macOS y Linux.
 def _preparar_almacen(ruta):
     """Crea la carpeta privada y rechaza enlaces simbólicos para la base."""
     if ruta.is_symlink():
@@ -42,6 +39,7 @@ def _preparar_almacen(ruta):
         os.chmod(ruta, 0o600)
 
 
+# Crea la tabla donde guardamos una cuenta y sus claves por cada nombre de usuario.
 def _crear_tablas(conexion):
     with conexion:
         conexion.execute(
@@ -58,6 +56,7 @@ def _crear_tablas(conexion):
         )
 
 
+# Abre SQLite y deja preparada la tabla de usuarios.
 def abrir_base(ruta: Path | str) -> sqlite3.Connection:
     """Abre o crea la base local, con permisos privados en POSIX."""
     ruta = Path(ruta)
@@ -74,16 +73,18 @@ def abrir_base(ruta: Path | str) -> sqlite3.Connection:
         raise
 
 
+# Deja el nombre en el formato que usamos para buscar y guardar usuarios.
 def _normalizar_nombre(nombre: str) -> str:
     if not isinstance(nombre, str):
         raise ErrorBlueCrypt("El nombre de usuario debe ser texto.")
-    normalizado = nombre.strip().lower()
-    if _PATRON_NOMBRE.fullmatch(normalizado) is None:
+    # Tratamos igual las mayúsculas y quitamos espacios al principio y al final.
+    try:
+        return criptografia.validar_nombre(nombre.strip().lower(), "usuario")
+    except ErrorBlueCrypt:
         raise ErrorBlueCrypt(
             "El nombre debe tener entre 3 y 30 caracteres: "
             "letras minúsculas, números o _."
-        )
-    return normalizado
+        ) from None
 
 
 def registrar_usuario(conexion: sqlite3.Connection, nombre: str, contrasena: str) -> None:
@@ -96,8 +97,7 @@ def registrar_usuario(conexion: sqlite3.Connection, nombre: str, contrasena: str
     if existente is not None:
         raise ErrorBlueCrypt("Ese nombre de usuario ya está registrado.")
 
-    # La validación de los 12..72 bytes UTF-8 de la contraseña pertenece a
-    # criptografia; aquí no se recorta ni se normaliza la contraseña.
+    # Guardamos el hash para el acceso y las claves privadas cifradas con la contraseña.
     hash_guardado = criptografia.hash_contrasena(contrasena)
     claves = criptografia.crear_claves(contrasena)
 
@@ -125,14 +125,12 @@ def registrar_usuario(conexion: sqlite3.Connection, nombre: str, contrasena: str
 
 def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -> dict:
     """Comprueba las credenciales y desbloquea las claves privadas en memoria."""
+    # Damos el mismo aviso si el usuario no existe o la contraseña falla.
     error_generico = ErrorBlueCrypt("Usuario o contraseña incorrectos.")
     try:
         nombre = _normalizar_nombre(nombre)
     except ErrorBlueCrypt:
         raise error_generico from None
-
-    if not isinstance(contrasena, str):
-        raise error_generico
 
     fila = conexion.execute(
         """
@@ -141,18 +139,16 @@ def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -
         """,
         (nombre,),
     ).fetchone()
-    if fila is None:
+    if fila is None or not criptografia.verifica_contrasena(contrasena, fila["hash_contrasena"]):
         raise error_generico
 
-    if not criptografia.verifica_contrasena(contrasena, fila["hash_contrasena"]):
-        raise error_generico
-
+    # Solo abrimos las privadas después de comprobar la contraseña con bcrypt.
     try:
         privada_cifrado = criptografia.cargar_privada(
             fila["privada_cifrado"], contrasena
         )
         privada_firma = criptografia.cargar_privada(fila["privada_firma"], contrasena)
-    except (ErrorBlueCrypt, TypeError, ValueError):
+    except (TypeError, ValueError):
         raise error_generico from None
 
     return {
@@ -162,6 +158,7 @@ def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -
     }
 
 
+# Quita de la sesión las referencias al usuario y a sus claves.
 def cerrar_sesion(sesion: dict) -> None:
     """Elimina las referencias que la sesión mantenía a las claves privadas."""
     if isinstance(sesion, dict):

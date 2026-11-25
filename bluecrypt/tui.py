@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from functools import partial
 from pathlib import Path
 import os
@@ -362,14 +363,11 @@ class BlueCryptApp(App):
         self.query_one("#estado-red-texto", Static).update(texto.copy())
 
     def operar(self, modo, nombre, clave):
-        conexion = servicio.abrir_base(self.ruta_base)
-        try:
+        with closing(servicio.abrir_base(self.ruta_base)) as conexion:
             if modo == "registro":
                 servicio.registrar_usuario(conexion, nombre, clave)
                 return None
             return servicio.iniciar_sesion(conexion, nombre, clave)
-        finally:
-            conexion.close()
 
     async def on_button_pressed(self, evento: Button.Pressed) -> None:
         if evento.button.id == "confirmar":

@@ -26,6 +26,7 @@ class _Conversacion:
 
 
 class Nodo:
+    # Crea el nodo local y abre el puerto donde escuchamos conexiones.
     def __init__(self, sesion, ruta, puerto=0, interfaz=None):
         self.sesion = dict(sesion)
         self.ruta = ruta
@@ -38,6 +39,7 @@ class Nodo:
         self.servidor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             self.servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            # Si el puerto es 0, el sistema elige uno libre y lo consultamos al arrancar.
             self.servidor.bind((interfaz or "0.0.0.0", puerto))
             self.servidor.listen(4)
             self.servidor.settimeout(0.5)
@@ -47,6 +49,7 @@ class Nodo:
             self.servidor.close()
             raise
 
+    # Inicia un hilo de trabajo y guarda su referencia mientras sigue activo.
     def _lanzar(self, funcion, *args):
         hilo = threading.Thread(target=funcion, args=args, daemon=True)
         with self._bloqueo:
@@ -54,12 +57,14 @@ class Nodo:
             self._hilos.append(hilo)
             hilo.start()
 
+    # Pone un aviso en la cola para que la aplicación pueda recogerlo.
     def _evento(self, tipo, **datos):
         try:
             self.eventos.put_nowait({"tipo": tipo, **datos})
         except queue.Full as exc:
             raise ErrorBlueCrypt("Demasiados eventos pendientes; conversación cerrada.") from exc
 
+    # Reserva el socket para una conversación, incluida la espera hasta que se acepte.
     def _reservar(self, canal):
         with self._bloqueo:
             if self._actual is not None or self._cerrado.is_set():
@@ -69,6 +74,7 @@ class Nodo:
             self._actual = actual
             return actual
 
+    # Espera conexiones entrantes y lanza un hilo para atender cada conexión admitida.
     def _escuchar(self):
         while not self._cerrado.is_set():
             try:
@@ -78,9 +84,10 @@ class Nodo:
             except OSError:
                 return
             actual = self._reservar(canal)
-            if actual:
-                self._lanzar(self._conversar, actual, False, None)
+            if actual is not None:
+                self._lanzar(self._conversar, actual)
 
+    # Valida la IP y el puerto y arranca la conexión al otro equipo.
     def conectar(self, direccion, puerto):
         try:
             direccion = str(ipaddress.IPv4Address(direccion))
@@ -93,42 +100,53 @@ class Nodo:
         actual = self._reservar(canal)
         if actual is None:
             raise ErrorBlueCrypt("Ya hay una solicitud o conversación. Desconecta primero.")
-        self._lanzar(self._conversar, actual, True, (direccion, puerto))
+        self._lanzar(self._conversar, actual, (direccion, puerto))
 
+    # Registra si aceptamos o rechazamos la solicitud pendiente.
     def responder(self, token, aceptar):
         with self._bloqueo:
             actual = self._actual
+            # El token nos asegura que la respuesta va a la solicitud correcta.
             if actual is None or actual.token != token or actual.lista or actual.decision.is_set():
                 raise ErrorBlueCrypt("La solicitud ya no está disponible.")
             actual.aceptar = bool(aceptar)
             actual.decision.set()
 
-    def _conversar(self, actual, iniciador, destino):
+    # Coordina la identificación, la aceptación y la recepción de mensajes y recibos.
+    def _conversar(self, actual, destino=None):
+        iniciador = destino is not None
         try:
             if iniciador:
                 actual.socket.connect(destino)
-            actual.canal = Canal(actual.socket, self.sesion, iniciador)
-            identidad = actual.canal.identificar()
+            canal = Canal(actual.socket, self.sesion, iniciador)
+            actual.canal = canal
+            identidad = canal.identificar()
+            nombre = identidad["nombre"]
+            propietario = self.sesion["nombre"]
+            # Este hilo abre su propia conexión a SQLite para guardar los mensajes que recibe.
             with closing(servicio.abrir_base(self.ruta)) as base:
                 contactos.preparar(base)
-                conocida = contactos.comprobar_contacto(base, self.sesion["nombre"], identidad)
+                conocida = contactos.comprobar_contacto(base, propietario, identidad)
                 self._evento("solicitud", token=actual.token, identidad=identidad,
                              conocida=conocida, entrante=not iniciador)
                 if not actual.decision.wait(120):
                     raise ErrorBlueCrypt("La solicitud caducó sin aceptación.")
-                actual.canal.confirmar(actual.aceptar)
-                contactos.confiar(base, self.sesion["nombre"], identidad)
+                canal.confirmar(actual.aceptar)
+                # Guardamos el contacto cuando los dos han aceptado.
+                contactos.confiar(base, propietario, identidad)
                 with self._bloqueo:
                     actual.lista = True
-                self._evento("conectado", token=actual.token, nombre=identidad["nombre"])
+                self._evento("conectado", token=actual.token, nombre=nombre)
                 while not self._cerrado.is_set():
-                    tipo, contenido = actual.canal.recibir()
+                    tipo, contenido = canal.recibir()
                     if tipo == "mensaje":
+                        # Comprobamos y guardamos el sobre antes de mostrarlo y mandar el recibo.
                         texto = contactos.guardar_mensaje(base, self.sesion, identidad, contenido, True)
-                        self._evento("mensaje", token=actual.token, nombre=identidad["nombre"], texto=texto,
+                        self._evento("mensaje", token=actual.token, nombre=nombre, texto=texto,
                                      id=contenido["id"], cifrado=contenido["cifrado"], verificado=True)
-                        actual.canal.enviar("recibo", contenido["id"])
+                        canal.enviar("recibo", contenido["id"])
                     else:
+                        # Un recibo tiene que corresponder a un envío que todavía esté pendiente.
                         with self._bloqueo:
                             if not isinstance(contenido, str) or contenido not in actual.pendientes:
                                 raise ErrorBlueCrypt("Confirmación de recepción inesperada.")
@@ -142,6 +160,7 @@ class Nodo:
                 except ErrorBlueCrypt:
                     pass
         finally:
+            # Liberamos la conexión para poder iniciar otra, incluso si hubo un error.
             if actual.canal:
                 actual.canal.cerrar()
             else:
@@ -150,6 +169,7 @@ class Nodo:
                 if self._actual is actual:
                     self._actual = None
 
+    # Prepara el sobre, lo guarda en el historial y lo manda al contacto.
     def enviar(self, texto, token_esperado=None):
         with self._bloqueo:
             actual = self._actual
@@ -172,6 +192,7 @@ class Nodo:
             self._evento("enviado", token=actual.token, id=sobre["id"], texto=texto, cifrado=sobre["cifrado"])
             return sobre["id"]
 
+    # Cancela la solicitud o cierra la conversación que está abierta.
     def desconectar(self):
         with self._bloqueo:
             actual = self._actual
@@ -184,6 +205,7 @@ class Nodo:
                 else:
                     actual.socket.close()
 
+    # Detiene la escucha, espera a los hilos y limpia la copia local de la sesión.
     def cerrar(self):
         self._cerrado.set()
         self.servidor.close()

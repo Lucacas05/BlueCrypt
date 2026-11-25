@@ -8,13 +8,12 @@ import hashlib
 import json
 import sqlite3
 
-from cryptography.hazmat.primitives import serialization
-
 from . import criptografia as cripto
 from .criptografia import json_bytes
 from .errores import ErrorBlueCrypt
 
 
+# Comprueba el nombre y las dos claves públicas que nos manda el otro equipo.
 def validar_identidad(identidad):
     if not isinstance(identidad, dict) or set(identidad) != {
         "nombre", "publica_cifrado", "publica_firma"
@@ -29,31 +28,30 @@ def validar_identidad(identidad):
             clave = cripto.cargar_publica(pem.encode("ascii"))
         except UnicodeEncodeError as exc:
             raise ErrorBlueCrypt("La clave pública no es ASCII.") from exc
-        canonica = clave.public_bytes(
-            serialization.Encoding.PEM,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        ).decode("ascii")
+        # Usamos siempre el mismo formato PEM para calcular y comparar las huellas.
+        canonica = cripto.serializar_publica(clave).decode("ascii")
         if canonica != pem:
             raise ErrorBlueCrypt("La clave pública no usa el formato esperado.")
     return dict(identidad)
 
 
+# Prepara el nombre y las dos claves públicas que enviamos al conectar.
 def identidad_local(sesion):
     identidad = {"nombre": sesion["nombre"]}
     for uso in ("cifrado", "firma"):
-        identidad[f"publica_{uso}"] = sesion[f"privada_{uso}"].public_key().public_bytes(
-            serialization.Encoding.PEM,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        ).decode("ascii")
+        publica = sesion[f"privada_{uso}"].public_key()
+        identidad[f"publica_{uso}"] = cripto.serializar_publica(publica).decode("ascii")
     return validar_identidad(identidad)
 
 
+# Calcula una huella a partir del nombre y las dos claves públicas para compararla.
 def huella(identidad):
     """Vincula nombre y ambas claves; comparar por un canal independiente."""
     valor = hashlib.sha256(json_bytes(validar_identidad(identidad))).hexdigest()
     return " ".join(valor[i:i + 4] for i in range(0, len(valor), 4))
 
 
+# Crea las tablas de contactos verificados y mensajes si hacen falta.
 def preparar(conexion):
     with conexion:
         conexion.execute("""CREATE TABLE IF NOT EXISTS contactos_red (
@@ -61,6 +59,7 @@ def preparar(conexion):
             nombre TEXT NOT NULL, identidad TEXT NOT NULL,
             PRIMARY KEY (propietario, nombre))"""
         )
+        # El identificador del sobre es único dentro del historial de cada cuenta.
         conexion.execute("""CREATE TABLE IF NOT EXISTS mensajes_red (
             propietario TEXT NOT NULL REFERENCES usuarios(nombre),
             id TEXT NOT NULL, contacto TEXT NOT NULL, sobre TEXT NOT NULL,
@@ -68,6 +67,7 @@ def preparar(conexion):
         )
 
 
+# Indica si ya conocemos al contacto y bloquea la conexión si cambian sus claves.
 def comprobar_contacto(conexion, propietario, identidad):
     identidad = validar_identidad(identidad)
     if propietario == identidad["nombre"]:
@@ -78,6 +78,7 @@ def comprobar_contacto(conexion, propietario, identidad):
     ).fetchone()
     if fila is None:
         return False
+    # Si ya conocemos el nombre, sus claves tienen que coincidir con las guardadas.
     if json.loads(fila[0]) != identidad:
         raise ErrorBlueCrypt(
             "La clave de este contacto ha cambiado. Conexión bloqueada. "
@@ -86,6 +87,7 @@ def comprobar_contacto(conexion, propietario, identidad):
     return True
 
 
+# Guarda por primera vez las claves públicas del contacto que hemos aceptado.
 def confiar(conexion, propietario, identidad):
     """Solo llamar después de comparar la huella y aceptar explícitamente."""
     if comprobar_contacto(conexion, propietario, identidad):
@@ -95,6 +97,7 @@ def confiar(conexion, propietario, identidad):
                          (propietario, identidad["nombre"], json_bytes(identidad).decode()))
 
 
+# Prepara el sobre con las claves del contacto y firma el mensaje con nuestra cuenta.
 def crear_mensaje(sesion, contacto, texto):
     propia = identidad_local(sesion)
     contacto = validar_identidad(contacto)
@@ -104,8 +107,10 @@ def crear_mensaje(sesion, contacto, texto):
     )
 
 
+# Comprueba a quién pertenece el mensaje y pide a criptografía que lo abra.
 def abrir_mensaje(sesion, contacto, sobre, recibido):
     propia = identidad_local(sesion)
+    # Según el sentido del mensaje, esperamos la firma de nuestra cuenta o la del contacto.
     emisor, receptor = (contacto, propia) if recibido else (propia, contacto)
     if not isinstance(sobre, dict) or (
         sobre.get("emisor"), sobre.get("receptor")
@@ -115,9 +120,11 @@ def abrir_mensaje(sesion, contacto, sobre, recibido):
                               emisor["publica_firma"].encode())
 
 
+# Verifica el mensaje antes de guardar su sobre en el historial.
 def guardar_mensaje(conexion, sesion, contacto, sobre, recibido):
     if not comprobar_contacto(conexion, sesion["nombre"], contacto):
         raise ErrorBlueCrypt("El contacto todavía no está verificado.")
+    # Primero verificamos y abrimos el mensaje. En la base solo guardamos el sobre.
     texto = abrir_mensaje(sesion, contacto, sobre, recibido)
     try:
         with conexion:
@@ -130,31 +137,35 @@ def guardar_mensaje(conexion, sesion, contacto, sobre, recibido):
     return texto
 
 
+# Recupera y verifica los mensajes guardados de la cuenta o de un contacto concreto.
 def historial(conexion, sesion, nombre_contacto=None):
     """Verifica el historial local, opcionalmente de un único contacto."""
-    condicion = "propietario = ?"
+    # LEFT JOIN permite detectar mensajes cuya identidad guardada falta.
+    consulta = """
+        SELECT mensajes.contacto, mensajes.sobre, contactos.identidad
+        FROM mensajes_red AS mensajes
+        LEFT JOIN contactos_red AS contactos
+            ON contactos.propietario = mensajes.propietario
+            AND contactos.nombre = mensajes.contacto
+        WHERE mensajes.propietario = ?
+    """
     parametros = [sesion["nombre"]]
     if nombre_contacto is not None:
         cripto.validar_nombre(nombre_contacto, "contacto")
-        condicion += " AND contacto = ?"
+        consulta += " AND mensajes.contacto = ?"
         parametros.append(nombre_contacto)
-    filas = conexion.execute(
-        "SELECT contacto, sobre FROM mensajes_red WHERE " + condicion + " ORDER BY rowid",
-        parametros,
-    ).fetchall()
+    filas = conexion.execute(consulta + " ORDER BY mensajes.rowid", parametros).fetchall()
     resultado = []
-    for nombre, serializado in filas:
-        fila = conexion.execute(
-            "SELECT identidad FROM contactos_red WHERE propietario = ? AND nombre = ?",
-            (sesion["nombre"], nombre),
-        ).fetchone()
-        if fila is None:
+    for nombre, sobre_json, identidad_json in filas:
+        if identidad_json is None:
             raise ErrorBlueCrypt("Falta la identidad verificada del historial.")
         try:
-            contacto = validar_identidad(json.loads(fila[0]))
-            sobre = json.loads(serializado)
+            contacto = validar_identidad(json.loads(identidad_json))
+            sobre = json.loads(sobre_json)
+            # Un JSON válido puede ser una lista o un número. Aquí esperamos un sobre.
             if not isinstance(sobre, dict):
                 raise ErrorBlueCrypt("El historial contiene un mensaje no verificable.")
+            # Volvemos a comprobar la firma y el cifrado cada vez que leemos el historial.
             texto = abrir_mensaje(sesion, contacto, sobre,
                                   sobre.get("emisor") == nombre)
         except (ValueError, TypeError, KeyError, RecursionError) as exc:
