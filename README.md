@@ -1,27 +1,26 @@
 # BlueCrypt
 
-Chat cifrado entre dos equipos de la misma red local. Cada equipo guarda sus
-cuentas, claves y mensajes en su propia base SQLite. No hay servidor central.
-Solo se permite una conversación pendiente o activa por instancia.
+**Un chat cifrado entre dos equipos**
 
-Se conserva la interfaz visual compacta de terminal. La conexión es únicamente
-por IPv4 y puerto TCP, sin búsqueda automática ni Bonjour. También funciona
-por Ethernet: Python no gestiona la conexión WiFi del sistema operativo.
+Práctica final de Criptografía
 
-## Instalar y abrir
+Hemos hecho una aplicación en Python para enviar mensajes entre dos ordenadores de la misma red local. Se abre en la terminal y cada equipo guarda su cuenta, sus claves y su historial en una base SQLite propia. Los dos equipos se conectan directamente por IP y puerto.
 
-Necesitas Python 3.12 o posterior.
+[Instalación](#instalación) · [Prueba del chat](#prueba-del-chat) · [Diseño criptográfico](#diseño-criptográfico) · [Pruebas](#pruebas)
 
-En macOS o Linux, desde la carpeta del proyecto:
+## Instalación
+
+Se necesita Python 3.12 o posterior. Abre una terminal en la carpeta del proyecto, donde están este README y `requirements.txt`. Los comandos crean un entorno virtual, instalan las versiones fijadas y abren la aplicación.
+
+**macOS y Linux**
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m bluecrypt
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m bluecrypt
 ```
 
-En PowerShell de Windows:
+**Windows (PowerShell, con Python 3.12)**
 
 ```powershell
 py -3.12 -m venv .venv
@@ -29,163 +28,90 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m bluecrypt
 ```
 
-En Windows no hace falta activar el entorno. En macOS y Linux, la interfaz
-aparece debajo del comando y conserva la salida anterior de la terminal.
-En Windows se abre a pantalla completa porque Textual no admite el modo inline.
-`python -m bluecrypt.tui` abre la misma interfaz.
+Para abrirla otro día basta con repetir el último comando de tu sistema. La primera vez, elige **Registrarse** en el menú. Usa un nombre de entre 3 y 30 caracteres (letras ASCII, números o guion bajo) y una contraseña de entre 12 y 72 chars en UTF-8. Después, elige **Iniciar sesión**. La base de datos se crea en `datos/bluecrypt.db`.
 
-Las dependencias, incluida Textual, están fijadas en `requirements.txt`.
-`requirements.in` enumera las dependencias directas.
+## Prueba del chat
 
-## Conectar dos equipos
+1. Abre BlueCrypt en dos equipos de la misma red local e inicia sesión con cuentas de nombres distintos.
+2. En uno de los equipos, consulta la IPv4 local en los ajustes de red y apunta el puerto que muestra BlueCrypt tras iniciar sesión.
+3. Desde el otro equipo escribe `/ip 192.168.1.20 43123` en el chat, usando la IPv4 y el puerto del paso anterior. Solo uno de los dos tiene que iniciar la conexión.
+4. En la primera conexión, cada persona comprueba que su huella propia coincide con la huella del contacto que ve la otra. Si ambas coinciden, escribid `/aceptar VERIFICADA` en los dos equipos. Para un contacto ya verificado, basta con `/aceptar`.
+5. Enviad un mensaje en cada sentido. En el receptor aparece **Firma e integridad verificadas**. Probad también `/desconectar` y `/historial` para comprobar que podéis volver a leer los mensajes.
 
-1. Conectad ambos equipos a la misma red. El router debe permitir comunicación
-   entre sus clientes.
-2. Abrid BlueCrypt, registraos con nombres distintos e iniciad sesión.
-   La contraseña debe ocupar entre 12 y 72 bytes UTF-8. No se recorta.
-3. Consultad la IPv4 local del equipo que recibirá la conexión en los ajustes
-   de red del sistema. También podéis usar `ipconfig` en Windows o `ip addr`
-   en Linux. El puerto TCP aparece en la cabecera y en el panel superior.
-4. En el otro equipo, escribid, sustituyendo los valores del ejemplo:
+| Comando | Qué hace |
+| --- | --- |
+| `/ip DIRECCIÓN PUERTO` | Solicita una conexión a la IPv4 y puerto del otro equipo. |
+| `/aceptar VERIFICADA` | Acepta un contacto nuevo tras comparar las huellas. |
+| `/aceptar` | Acepta una conexión con un contacto ya verificado. |
+| `/rechazar` | Rechaza la solicitud. |
+| `/historial` | Verifica y descifra los mensajes guardados. |
+| `/desconectar` | Termina la conversación. |
+| `/salir` | Cierra la sesión. |
 
-   ```text
-   /ip 192.168.1.20 43123
-   ```
+Si la conexión falla, comprobad que el otro equipo sigue con la sesión abierta y que usáis el puerto que aparece en ese momento. La red y el cortafuegos deben permitir la conexión entre ambos equipos.
 
-   Solo uno de los dos debe iniciar la conexión. No utilicéis `0.0.0.0` como
-   destino: significa que la aplicación escucha en todas las interfaces.
-5. Ambos veréis vuestra huella y la del contacto. Comparadlas en persona o
-   por otro canal fiable. La huella propia debe coincidir con la que el otro
-   ve como huella del contacto, y viceversa.
-6. Si coinciden, escribid `/aceptar VERIFICADA` en ambos equipos. Si no,
-   `/rechazar`. La solicitud caduca si no se acepta a tiempo.
-7. Cuando aparezca el chat conectado, escribid un mensaje y pulsad Enter.
-   El receptor solo lo ve tras verificar la firma y la integridad.
-8. `/desconectar` termina la conversación. `/salir` cierra sesión y detiene
-   la escucha de red.
-
-El contacto se guarda después de la aceptación mutua. En conexiones posteriores
-basta `/aceptar` si sus claves siguen siendo las mismas. Un cambio de clave
-bloquea la conexión. No se sustituye automáticamente una identidad verificada.
-
-Para elegir una IP de escucha y un puerto fijo:
+También se puede hacer la demo en un solo ordenador. Abre dos terminales y ejecuta una línea en cada una. En Windows, usa el ejecutable de Python del entorno de PowerShell indicado arriba.
 
 ```bash
-python -m bluecrypt --interfaz 192.168.1.20 --puerto 43123
+.venv/bin/python -m bluecrypt --datos datos/ana --interfaz 127.0.0.1 --puerto 43123
+.venv/bin/python -m bluecrypt --datos datos/luis --interfaz 127.0.0.1 --puerto 43124
 ```
 
-La IP debe pertenecer a tu equipo. Sin `--interfaz`, escucha en todas las
-interfaces IPv4. Sin `--puerto`, el sistema elige un puerto libre, que puede
-cambiar al volver a iniciar sesión.
+Crea una cuenta distinta en cada ventana. Desde la primera, conecta con `/ip 127.0.0.1 43124`.
 
-Si no conecta, comprobad IP, puerto, permisos de red local y cortafuegos.
-Permitid Python en la red privada que estéis usando. No hace falta desactivar
-el cortafuegos ni abrir puertos del router hacia Internet.
+## Diseño criptográfico
 
-## Comandos y navegación
+| Para qué | Qué hemos usado y por qué |
+| --- | --- |
+| Autenticar al usuario | **bcrypt** con sal aleatoria por cuenta y coste 12. Guardamos el hash y lo comprobamos al iniciar sesión. El coste encarece cada intento de adivinar la contraseña y la sal evita que dos cuentas con la misma contraseña tengan el mismo hash. |
+| Cifrar y comprobar la integridad del mensaje | **AES-256-GCM**, con una clave de 256 bits nueva por mensaje, un nonce aleatorio de 96 bits y una etiqueta de 128 bits. GCM cifra el texto y autentica también los metadatos (versión, identificador, fecha, emisor y receptor) como datos asociados o AAD. |
+| Proteger la clave AES | **RSA-2048 con OAEP y SHA-256**. Ciframos la clave AES una vez para el receptor y otra para el emisor. Así cada uno puede abrir su historial con su propia clave privada. |
+| Verificar la firma del emisor | **RSA-2048 con PSS y SHA-256**, con un par de claves distinto del que usamos para OAEP. Firmamos el sobre completo, salvo el propio campo de firma. La aplicación verifica la firma antes de descifrar y rechaza también el sobre si falla la etiqueta GCM. |
+| Asociar claves públicas a un contacto | **SHA-256** sobre el nombre y las dos claves públicas. Comparamos la huella por un canal de confianza en la primera conexión. Tras la aceptación mutua se guardan las claves públicas, y un cambio posterior bloquea la conexión. |
 
-- `/ip DIRECCION PUERTO`: conectar con el otro equipo.
-- `/aceptar VERIFICADA`: aceptar un contacto nuevo después de comparar huellas.
-- `/aceptar`: aceptar un contacto ya verificado.
-- `/rechazar`: rechazar una solicitud.
-- `/historial`: verificar y descifrar el historial de tu cuenta.
-- `/desconectar`: terminar la conversación.
-- `/ayuda`: mostrar los comandos.
-- `/salir`: cerrar sesión.
+Al registrarse se generan los dos pares RSA. Las privadas se guardan en SQLite en formato PKCS#8 cifrado con la contraseña. Las claves AES solo se conservan en el sobre cifradas con RSA. Para generar la clave AES usamos `AESGCM.generate_key` y para el nonce y los retos de red usamos `os.urandom`. Al generar una clave nueva por mensaje, evitamos reutilizar el nonce bajo una clave compartida entre mensajes.
 
-La huella propia permanece visible en el panel superior.
-Usa flechas y Enter en el menú, Tab para cambiar de campo y Escape o Ctrl+B
-para volver al panel. En el panel principal, otro Escape confirma la salida;
-cualquier otra tecla cancela esa confirmación.
+Durante la conexión, cada equipo firma los retos, las identidades y su rol para demostrar que posee su clave privada de firma. Luego, los paquetes de la conversación llevan un identificador de sesión y un número de secuencia firmados. Esto permite rechazar paquetes repetidos, fuera de orden o de otra sesión. El recibo que ve el emisor corresponde a una confirmación firmada del otro equipo.
 
-Los mensajes admiten hasta 10.000 caracteres y 40.000 bytes UTF-8.
-No se entregan si el compañero está desconectado. La copia local de un envío
-no acredita recepción. La confirmación firmada se muestra durante el chat,
-pero no se conserva como estado persistente.
+La práctica 1 de funciones hash nos sirvió para el uso de bcrypt y la sal. En la práctica 2 probamos AES-GCM y vimos cómo la etiqueta detecta cambios en el cifrado o en los datos asociados. Para combinar AES con RSA y distinguir el cifrado de la firma, nos basamos en los temas de cifrado por bloques, integridad, cifrado asimétrico y distribución de claves (M3–M6).
 
-## Cuentas y datos existentes
+### Alcance
 
-La carpeta predeterminada es `datos/`. Puedes elegir otra con `--datos CARPETA`.
-No compartáis bases, contraseñas ni claves privadas al entregar el código.
+El contenido de los mensajes viaja cifrado. Las IP, los nombres, las claves públicas, las fechas y los tamaños son visibles. La primera conexión depende de que ambas personas comparen bien las huellas. Las claves RSA de cifrado son de largo plazo, por lo que si se obtiene una de esas claves privadas se pueden descifrar los sobres antiguos de esa identidad.
 
-Se conservan las cuentas, los contactos y el historial de red existentes.
-Se ha retirado el modo local antiguo y la opción `--local`. Sus tablas no se
-borran de las bases existentes, pero esta versión ya no ofrece un menú para
-consultarlas. Si necesitáis esos mensajes, conservad una copia de la base y
-usad la versión anterior. Las bases nuevas no crean la tabla de mensajes antigua.
+## Organización del código
 
-En macOS y Linux, las carpetas nuevas se crean con permisos 700 y la base con
-600. En Windows se utilizan los permisos del perfil del usuario.
-
-## Seguridad y explicación para la defensa
-
-- bcrypt con coste 12 y sal aleatoria comprueba la contraseña.
-- Cada usuario tiene dos pares RSA-2048 separados, uno para cifrar y otro
-  para firmar. Las privadas se guardan en PKCS8 cifrado con la contraseña.
-- Cada mensaje genera una clave AES-256 nueva y un nonce aleatorio de 96 bits.
-  AES-GCM cifra el texto y autentica los metadatos mediante AAD. Su etiqueta
-  tiene 128 bits. Una etiqueta inválida provoca el rechazo.
-- RSA-OAEP con SHA-256 protege la clave AES para emisor y receptor, de modo
-  que ambos puedan abrir su historial.
-- RSA-PSS con SHA-256 firma el sobre completo. Se verifica antes de descifrar.
-- Al conectar se firman los retos aleatorios, las identidades y los roles.
-  También se firma la aceptación. Las secuencias y el identificador de sesión
-  impiden reutilizar paquetes de otra conexión o fuera de orden.
-- La huella SHA-256 vincula el nombre y las dos claves públicas. Compararla
-  por un canal fiable evita confiar solo en una IP o en una clave recibida.
-- El historial conserva sobres cifrados, verifica los mensajes al leerlos
-  y rechaza identificadores duplicados.
-
-Los nombres, IP, claves públicas, fechas y tamaños no se ocultan.
-No hay secreto hacia adelante: quien obtenga una privada de cifrado podrá
-descifrar mensajes antiguos capturados para esa identidad. La aplicación no
-protege frente a malware o manipulación de la base local por quien controla
-el equipo. Python no garantiza borrar físicamente los secretos de memoria.
-Es un proyecto académico sin auditoría independiente.
-
-## Organización
-
-- `bluecrypt/tui.py`: interfaz visual, registro, login y presentación del chat.
-- `bluecrypt/tui_red.py`: comandos y recogida de eventos para esa interfaz.
-- `bluecrypt/nodo.py`: escucha TCP, conversación activa y confirmaciones.
-- `bluecrypt/red.py`: paquetes, identificación y secuencias firmadas.
-- `bluecrypt/contactos.py`: huellas, contactos verificados e historial cifrado.
-- `bluecrypt/servicio.py`: SQLite, registro y sesiones de usuarios.
-- `bluecrypt/criptografia.py`: claves, contraseñas, cifrado y firmas.
-
-La interfaz usa un hilo de trabajo para sus operaciones de red y SQLite.
-El nodo recibe conexiones y mensajes en hilos separados y publica eventos
-en una cola. Los bloqueos coordinan el acceso a la conversación activa.
+| Archivo | Responsabilidad |
+| --- | --- |
+| [`tui.py`](bluecrypt/tui.py) y [`tui_red.py`](bluecrypt/tui_red.py) | Interfaz de terminal, comandos y presentación del estado del chat. |
+| [`servicio.py`](bluecrypt/servicio.py) | Registro, autenticación y apertura de la base de datos. |
+| [`criptografia.py`](bluecrypt/criptografia.py) | Contraseñas, claves RSA, cifrado autenticado y firmas de los sobres. |
+| [`contactos.py`](bluecrypt/contactos.py) | Huellas, contactos verificados e historial cifrado. |
+| [`red.py`](bluecrypt/red.py) y [`nodo.py`](bluecrypt/nodo.py) | Protocolo TCP, verificación de la conexión y coordinación de la conversación. |
 
 ## Pruebas
 
-```bash
-python -m unittest discover -s tests -v
-```
-
-Todas las pruebas usan cuentas y bases temporales. Incluyen registro, login,
-persistencia, protección de claves, cifrado, firma alterada, ciphertext/tag
-manipulados con firma exterior válida, privada o contraseña incorrectas,
-mensajes repetidos, cambios de identidad y comandos inválidos.
-
-Las pruebas de la interfaz ejercitan el chat sobre TCP real en loopback,
-aceptación inicial, envío en ambos sentidos, desconexión y recuperación del
-historial al reconectar. No requieren una pantalla gráfica.
-
-GitHub Actions instala las mismas dependencias y ejecuta las pruebas en Linux,
-Windows y macOS. Esa configuración no significa que esta rama ya se haya
-probado en los tres sistemas. Sigue siendo necesario probar dos equipos
-físicos en vuestra red y guardar capturas para la memoria.
-
-Para probar dos instancias en un solo equipo:
+Desde la carpeta del proyecto:
 
 ```bash
-# Terminal A
-python -m bluecrypt --datos datos/prueba-ana --interfaz 127.0.0.1 --puerto 43123
-
-# Terminal B
-python -m bluecrypt --datos datos/prueba-luis --interfaz 127.0.0.1 --puerto 43124
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
-Crea cuentas distintas e inicia sesión. Desde A, conecta con
-`/ip 127.0.0.1 43124`. La dirección 127.0.0.1 solo sirve en el mismo ordenador.
+En Windows, ejecuta `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`. Las pruebas crean sus propias cuentas y bases temporales. La prueba del chat usa TCP en el mismo equipo y comprueba el envío en ambos sentidos, la desconexión y la recuperación del historial.
+
+| Caso | Resultado esperado |
+| --- | --- |
+| Firma del sobre modificada | Se rechaza el sobre antes de descifrar. |
+| Texto cifrado o etiqueta GCM alterados con una firma válida | GCM rechaza el mensaje. |
+| Contraseña o clave privada incorrectas | Falla la autenticación o la apertura del sobre. |
+| Paquete repetido o cambio de clave de un contacto | Se rechaza el paquete o se bloquea la conexión. |
+
+Para reproducir la prueba de rechazo de una firma modificada, ejecuta:
+
+```bash
+.venv/bin/python -m unittest tests.test_criptografia.PruebasSobre.test_firma_alterada_invalida_el_sobre -v
+```
+
+En esta prueba, `ok` indica que la aplicación ha rechazado la firma tal como se esperaba.
+
+Las dependencias criptográficas son `cryptography==48.0.1` y `bcrypt==5.0.0`. La interfaz usa `textual==8.2.8`. Todas las versiones de instalación están en [`requirements.txt`](requirements.txt).

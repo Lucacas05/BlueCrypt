@@ -148,7 +148,7 @@ class BlueCryptApp(App):
                     yield ConfirmacionSalida("", id="salida", markup=False)
                     yield Static(id="atajos-salida")
 
-    def cabecera(self, titulo="Chat Wi-Fi cifrado") -> None:
+    def cabecera(self, titulo="Chat cifrado por IP") -> None:
         texto = Text.assemble((">_  ", "bold #F6E75A"), ("BlueCrypt", "bold #20E5EF"), (" | " + titulo, "#EDF2FA"))
         self.query_one("#cabecera", Static).update(texto)
 
@@ -205,7 +205,7 @@ class BlueCryptApp(App):
         if self.sesion is not None:
             self.query_one("#vistas", ContentSwitcher).current = "red"
             self.query_one("#red-vistas", ContentSwitcher).current = "dashboard"
-            self.cabecera(f"Wi-Fi | {self.sesion['nombre']} | TCP {self.info_red.get('puerto', '—')}")
+            self.cabecera(f"Red local | {self.sesion['nombre']} | TCP {self.info_red.get('puerto', '—')}")
             self.query_one("#linea").focus()
         else:
             self.query_one("#vistas", ContentSwitcher).current = "principal"
@@ -494,7 +494,7 @@ class BlueCryptApp(App):
         self.query_one("#linea", Input).value = ""
         self.query_one("#red-vistas", ContentSwitcher).current = "dashboard"
         if self.sesion is not None:
-            self.cabecera(f"Wi-Fi | {self.sesion['nombre']} | TCP {self.info_red.get('puerto', '—')}")
+            self.cabecera(f"Red local | {self.sesion['nombre']} | TCP {self.info_red.get('puerto', '—')}")
         self.atajos()
 
     def mostrar_eventos(self, eventos) -> None:
