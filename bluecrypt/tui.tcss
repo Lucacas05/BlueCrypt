@@ -1,22 +1,33 @@
-/* Paleta de las referencias: marino, cian, amarillo y estados reales. */
+/* Paleta Vice City (GTA VI): noche violeta, neón rosa, atardecer naranja y mar aqua. */
+$noche: #1B0B2E;
+$texto: #FFF1F8;
+$rosa: #FF3C78;
+$naranja: #FF8A3D;
+$durazno: #FFC46B;
+$aqua: #2DE2E6;
+$menta: #3DF5B0;
+$lavanda: #E0B8F0;
+$apagado: #9C7BB8;
+$rojo: #FF4D5E;
+$fondo-error: #3A0D24;
 Screen { background: transparent; padding: 0; }
 Screen:inline { height: 26; max-height: 80vh; border: none; }
 #caja {
     width: 108; max-width: 100%; height: 26; max-height: 100%;
-    background: #020F1F; color: #EDF2FA;
+    background: $noche; color: $texto;
 }
 #cabecera {
-    height: 3; border: round #20E5EF; padding: 0 1;
+    height: 3; border: round $rosa; padding: 0 1;
     content-align: left middle; margin-bottom: 1;
 }
 #vistas { height: 1fr; }
 #principal { height: 100%; }
-.panel { border: round #20E5EF; padding: 0 1; height: 100%; }
+.panel { border: round $rosa; padding: 0 1; height: 100%; }
 #panel-menu { width: 2fr; margin-right: 1; }
 #panel-estado { width: 3fr; }
-.titulo { color: #F6E75A; text-style: bold; height: 2; border-bottom: solid #20E5EF; margin-bottom: 1; }
-#menu { height: auto; background: #020F1F; border: none; padding: 0; }
-#menu > .option-list--option-highlighted { background: #20E5EF; color: #020F1F; text-style: bold; }
+.titulo { color: $naranja; text-style: bold; height: 2; border-bottom: solid $rosa; margin-bottom: 1; }
+#menu { height: auto; background: $noche; border: none; padding: 0; }
+#menu > .option-list--option-highlighted { background: $rosa; color: $noche; text-style: bold; }
 #menu > .option-list--option { padding: 0 1; }
 #estado { height: auto; }
 #formulario { height: 100%; align-horizontal: center; }
@@ -25,16 +36,16 @@ Screen:inline { height: 26; max-height: 80vh; border: none; }
 #subtitulo-formulario { height: 1; margin-bottom: 0; }
 .campo { height: 3; margin-bottom: 0; }
 .campo Label { width: 23; height: 3; content-align: left middle; }
-.campo Input { width: 1fr; height: 3; border: round #20E5EF; background: #020F1F; color: #EDF2FA; padding: 0 2; }
-.campo Input:focus { background: #020F1F; background-tint: transparent; color: #EDF2FA; border: round #20E5EF; }
-.campo Input:focus > .input--placeholder { color: #94A3B8; }
+.campo Input { width: 1fr; height: 3; border: round $rosa; background: $noche; color: $texto; padding: 0 2; }
+.campo Input:focus { background: $noche; background-tint: transparent; color: $texto; border: round $rosa; }
+.campo Input:focus > .input--placeholder { color: $apagado; }
 #botones { height: 3; align-horizontal: center; margin-top: 0; }
-Button { width: 14; min-width: 14; height: 3; margin-right: 2; border: round #20E5EF; background: #020F1F; color: #EDF2FA; }
-Button:focus { text-style: bold; border: round #F6E75A; background-tint: transparent; }
-#confirmar { background: #020F1F; color: #20E5EF; }
-.registro #confirmar { color: #39EE9B; }
+Button { width: 14; min-width: 14; height: 3; margin-right: 2; border: round $rosa; background: $noche; color: $texto; }
+Button:focus { text-style: bold; border: round $naranja; background-tint: transparent; }
+#confirmar { background: $noche; color: $aqua; }
+.registro #confirmar { color: $menta; }
 #red { height: 100%; }
-#direcciones, #huella-resumen { height: auto; max-height: 3; color: #C3DBE8; }
+#direcciones, #huella-resumen { height: auto; max-height: 3; color: $lavanda; }
 #red-vistas { height: 1fr; margin-top: 1; }
 #dashboard { height: 100%; }
 #estado-red { width: 1fr; margin-right: 1; }
@@ -42,19 +53,19 @@ Button:focus { text-style: bold; border: round #F6E75A; background-tint: transpa
 #estado-red-texto { height: auto; }
 #comandos, #detalle { height: auto; }
 #detalle-panel { height: 100%; }
-#chat { height: 100%; background: #020F1F; border: round #20E5EF; padding: 0 1; }
+#chat { height: 100%; background: $noche; border: round $rosa; padding: 0 1; }
 #entrada-red { height: 3; margin-top: 0; }
-#prompt { width: 12; color: #20E5EF; text-style: bold; height: 3; content-align: left middle; }
-#linea { width: 1fr; height: 3; background: #020F1F; color: #EDF2FA; border: none; padding: 1 0; }
-#aviso { display: none; height: auto; max-height: 4; border: round #F6E75A; color: #F6E75A; padding: 0 1; }
+#prompt { width: 12; color: $aqua; text-style: bold; height: 3; content-align: left middle; }
+#linea { width: 1fr; height: 3; background: $noche; color: $texto; border: none; padding: 1 0; }
+#aviso { display: none; height: auto; max-height: 4; border: round $durazno; color: $durazno; padding: 0 1; }
 #aviso.visible { display: block; }
-#aviso.error { color: #FF6B79; background: #291826; border: round #FF6B79; }
-#atajos { height: 3; border: round #20E5EF; padding: 0 1; content-align: center middle; margin-top: 1; }
+#aviso.error { color: $rojo; background: $fondo-error; border: round $rojo; }
+#atajos { height: 3; border: round $rosa; padding: 0 1; content-align: center middle; margin-top: 1; }
 #salida-contenedor { display: none; height: 1fr; align-horizontal: center; }
-#salida-panel { width: 96; max-width: 100%; height: 1fr; margin: 1 0; border: round #20E5EF; padding: 0 1; }
+#salida-panel { width: 96; max-width: 100%; height: 1fr; margin: 1 0; border: round $rosa; padding: 0 1; }
 #titulo-salida { margin-bottom: 0; }
 #salida { height: 1fr; content-align: center middle; text-align: center; overflow-y: auto; }
-#atajos-salida { height: 2; border-top: dashed #20E5EF; content-align: center middle; }
+#atajos-salida { height: 2; border-top: dashed $rosa; content-align: center middle; }
 .saliendo #vistas, .saliendo #aviso, .saliendo #atajos { display: none; }
 .saliendo #salida-contenedor { display: block; }
 .estrecha #panel-estado { display: none; }

@@ -32,6 +32,10 @@ COMANDOS = [
     ("/salir", "Cerrar sesión y detener la escucha"),
 ]
 
+# Paleta Vice City (GTA VI), igual que en tui.tcss.
+ROSA, NARANJA, DURAZNO = "#FF3C78", "#FF8A3D", "#FFC46B"
+AQUA, MENTA, TEXTO = "#2DE2E6", "#3DF5B0", "#FFF1F8"
+
 AYUDA_VISUAL = "\n".join(f"{comando:<24} {descripcion}" for comando, descripcion in COMANDOS)
 AYUDA_VISUAL += "\n\nEscribe un texto sin / para enviarlo al contacto conectado."
 
@@ -45,6 +49,18 @@ def texto_visible(texto):
         else:
             resultado.append(caracter)
     return "".join(resultado)
+
+
+def degradado(texto, inicio=ROSA, fin=NARANJA):
+    """Pinta el texto letra por letra, como el atardecer del logo de Vice City."""
+    a = [int(inicio[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(fin[i:i + 2], 16) for i in (1, 3, 5)]
+    resultado = Text()
+    pasos = max(len(texto) - 1, 1)
+    for i, letra in enumerate(texto):
+        color = "".join(f"{round(x + (y - x) * i / pasos):02X}" for x, y in zip(a, b))
+        resultado.append(letra, style=f"bold #{color}")
+    return resultado
 
 
 def texto_seguro(texto, estilo=None):
@@ -149,7 +165,7 @@ class BlueCryptApp(App):
                     yield Static(id="atajos-salida")
 
     def cabecera(self, titulo="Chat cifrado por IP") -> None:
-        texto = Text.assemble((">_  ", "bold #F6E75A"), ("BlueCrypt", "bold #20E5EF"), (" | " + titulo, "#EDF2FA"))
+        texto = Text.assemble((">_  ", f"bold {AQUA}"), degradado("BlueCrypt"), (" | " + titulo, TEXTO))
         self.query_one("#cabecera", Static).update(texto)
 
     def atajos(self, formulario=False) -> None:
@@ -162,7 +178,7 @@ class BlueCryptApp(App):
             and self.query_one("#red-vistas", ContentSwitcher).current != "dashboard"
         )
         for tecla, accion in [*pares, ("Esc", "Volver" if interna else "Salir")]:
-            texto.append(f"[{tecla}]", style="bold #F6E75A")
+            texto.append(f"[{tecla}]", style=f"bold {DURAZNO}")
             texto.append(f" {accion}   ")
         self.query_one("#atajos", Static).update(texto)
 
@@ -174,7 +190,7 @@ class BlueCryptApp(App):
         self.query_one("#menu").focus()
         comandos = Text()
         for comando, descripcion in COMANDOS:
-            comandos.append(comando.ljust(24), style="bold #20E5EF")
+            comandos.append(comando.ljust(24), style=f"bold {AQUA}")
             comandos.append(descripcion + "\n")
         self.query_one("#comandos", Static).update(comandos)
         self.adaptar_ancho(self.size.width)
@@ -247,18 +263,18 @@ class BlueCryptApp(App):
         self.salida_pendiente = True
         self.foco_anterior = self.focused
         texto = Text(justify="center")
-        texto.append("   ╭────╮   \n   │    │   \n ╭─┴────┴─╮ \n │  ^  ^  │ \n │   ◡    │ \n ╰────────╯ ", style="#20E5EF")
-        texto.append("\n\n¿Seguro que quieres salir?\n\n", style="bold #20E5EF")
+        texto.append("   ╭────╮   \n   │    │   \n ╭─┴────┴─╮ \n │  ^  ^  │ \n │   ◡    │ \n ╰────────╯ ", style=AQUA)
+        texto.append("\n\n¿Seguro que quieres salir?\n\n", style=f"bold {AQUA}")
         texto.append("BlueCrypt todavía no está listo para superarte.\n\n")
         texto.append("Pulsa ")
-        texto.append("Esc", style="bold #F6E75A")
+        texto.append("Esc", style=f"bold {DURAZNO}")
         texto.append(" otra vez para cerrar la misión.\n")
         texto.append("Cualquier otra tecla le da otra oportunidad a esta historia.")
         self.query_one("#salida", Static).update(texto)
         self.query_one("#titulo-salida", Static).update("⇥ CONFIRMAR SALIDA")
         self.query_one("#atajos-salida", Static).update(
-            Text.assemble(("[Esc]", "bold #F6E75A"), " Confirmar salida  │  ",
-                          ("[Cualquier tecla]", "bold #F6E75A"), " Cancelar y continuar")
+            Text.assemble(("[Esc]", f"bold {DURAZNO}"), " Confirmar salida  │  ",
+                          ("[Cualquier tecla]", f"bold {DURAZNO}"), " Cancelar y continuar")
         )
         self.query_one("#caja").add_class("saliendo")
         self.query_one("#salida").focus()
@@ -334,11 +350,11 @@ class BlueCryptApp(App):
         nombre = self.sesion["nombre"] if self.sesion is not None else "Sin iniciar"
         texto = Text()
         texto.append("📶 Red:     ")
-        texto.append("Escuchando" if self.red else "Sin sesión", style="#39EE9B" if self.red else "#F6E75A")
+        texto.append("Escuchando" if self.red else "Sin sesión", style=MENTA if self.red else DURAZNO)
         texto.append("\n\n🔒 Cifrado: ")
-        texto.append("Activo (AES-256)" if self.estado_chat == "Conectado" else "Sin conversación", style="#39EE9B" if self.estado_chat == "Conectado" else "#F6E75A")
+        texto.append("Activo (AES-256)" if self.estado_chat == "Conectado" else "Sin conversación", style=MENTA if self.estado_chat == "Conectado" else DURAZNO)
         texto.append("\n\n👤 Sesión:  ")
-        texto.append(nombre, style="#39EE9B" if self.sesion else "#F6E75A")
+        texto.append(nombre, style=MENTA if self.sesion else DURAZNO)
         texto.append("\n\nChat:    " + self.estado_chat)
         if self.contacto:
             texto.append(" · " + self.contacto)
@@ -420,7 +436,7 @@ class BlueCryptApp(App):
             self.query_one("#clave").focus()
 
     def detalle(self, titulo, texto, centrado=False) -> None:
-        self.query_one("#titulo-detalle", Static).update(texto_seguro(titulo, "bold #20E5EF"))
+        self.query_one("#titulo-detalle", Static).update(texto_seguro(titulo, f"bold {AQUA}"))
         self.query_one("#detalle", Static).update(texto_seguro(texto))
         self.query_one("#detalle").styles.text_align = "center" if centrado else "left"
         self.query_one("#red-vistas", ContentSwitcher).current = "detalle-panel"
@@ -519,7 +535,7 @@ class BlueCryptApp(App):
                 for mensaje in evento.get("historial", []):
                     self.ids_mensajes.add(mensaje["id"])
                     self.escribir_chat(f"{mensaje['fecha']} · {mensaje['emisor']}: {mensaje['texto']}")
-                self.escribir_chat("Conectado con " + self.contacto + ". Firma e integridad verificadas en cada mensaje.", "#39EE9B")
+                self.escribir_chat("Conectado con " + self.contacto + ". Firma e integridad verificadas en cada mensaje.", MENTA)
                 self.query_one("#red-vistas", ContentSwitcher).current = "chat"
                 self.cabecera("Chat con " + self.contacto)
                 self.atajos()
@@ -529,12 +545,12 @@ class BlueCryptApp(App):
                 if evento["id"] not in self.ids_mensajes:
                     self.ids_mensajes.add(evento["id"])
                     autor = "Tú" if tipo == "enviado" else evento["nombre"]
-                    self.escribir_chat(f"{autor}: {evento['texto']}", "#20E5EF" if tipo == "enviado" else "#EDF2FA")
-                    self.escribir_chat("  Esperando confirmación" if tipo == "enviado" else "  ✓ Firma e integridad verificadas", "#F6E75A" if tipo == "enviado" else "#39EE9B")
+                    self.escribir_chat(f"{autor}: {evento['texto']}", AQUA if tipo == "enviado" else TEXTO)
+                    self.escribir_chat("  Esperando confirmación" if tipo == "enviado" else "  ✓ Firma e integridad verificadas", DURAZNO if tipo == "enviado" else MENTA)
                 self.query_one("#red-vistas", ContentSwitcher).current = "chat"
                 self.atajos()
             elif tipo == "entregado":
-                self.escribir_chat("✓ Recepción confirmada: " + evento["id"][:8], "#39EE9B")
+                self.escribir_chat("✓ Recepción confirmada: " + evento["id"][:8], MENTA)
             elif tipo == "fin":
                 self.terminar_conversacion()
                 self.avisar("Conversación terminada: " + evento["motivo"])
