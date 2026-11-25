@@ -1,7 +1,7 @@
 """Identidades públicas, contactos verificados e historial de la red.
 
 Cada base pertenece al equipo local. Un contacto nunca contiene claves privadas.
-Las tablas originales se conservan para poder abrir datos de la versión local.
+El historial guarda únicamente sobres cifrados de contactos verificados.
 """
 
 import hashlib
@@ -11,12 +11,8 @@ import sqlite3
 from cryptography.hazmat.primitives import serialization
 
 from . import criptografia as cripto
+from .criptografia import json_bytes
 from .errores import ErrorBlueCrypt
-
-
-def json_bytes(datos):
-    return json.dumps(datos, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
 def validar_identidad(identidad):
@@ -24,13 +20,13 @@ def validar_identidad(identidad):
         "nombre", "publica_cifrado", "publica_firma"
     }:
         raise ErrorBlueCrypt("La identidad pública no es válida.")
-    cripto._validar_nombre(identidad["nombre"], "contacto")
+    cripto.validar_nombre(identidad["nombre"], "contacto")
     for campo in ("publica_cifrado", "publica_firma"):
         pem = identidad[campo]
         if not isinstance(pem, str) or len(pem) > 1024:
             raise ErrorBlueCrypt("La clave pública del contacto no es válida.")
         try:
-            clave = cripto._cargar_publica(pem.encode("ascii"))
+            clave = cripto.cargar_publica(pem.encode("ascii"))
         except UnicodeEncodeError as exc:
             raise ErrorBlueCrypt("La clave pública no es ASCII.") from exc
         canonica = clave.public_bytes(
@@ -139,7 +135,7 @@ def historial(conexion, sesion, nombre_contacto=None):
     condicion = "propietario = ?"
     parametros = [sesion["nombre"]]
     if nombre_contacto is not None:
-        cripto._validar_nombre(nombre_contacto, "contacto")
+        cripto.validar_nombre(nombre_contacto, "contacto")
         condicion += " AND contacto = ?"
         parametros.append(nombre_contacto)
     filas = conexion.execute(

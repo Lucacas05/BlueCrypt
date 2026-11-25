@@ -11,7 +11,11 @@ from bluecrypt.criptografia import (
     crear_claves,
     crear_sobre,
     verificar_sobre,
+    json_bytes,
+    padding_firma,
 )
+from cryptography.hazmat.primitives import hashes
+
 from bluecrypt.errores import ErrorBlueCrypt
 
 CONTRASENA = "contrasena-de-prueba-123"
@@ -94,6 +98,39 @@ class PruebasSobre(unittest.TestCase):
             verificar_sobre(sobre, self._publica_firma("alice"))
         with self.assertRaises(ErrorBlueCrypt):
             self._abrir(sobre, "bob")
+
+    def test_cifrado_o_tag_modificados_se_rechazan_aunque_la_firma_sea_valida(self):
+        # Se vuelve a firmar para comprobar AES-GCM, no solo la firma exterior.
+        for indice in (0, -1):
+            with self.subTest(parte="cifrado" if indice == 0 else "tag"):
+                sobre = self._crear_sobre()
+                sobre["cifrado"] = _b64_alterado(sobre["cifrado"], indice)
+                del sobre["firma"]
+                firma = self.privadas["alice"]["firma"].sign(
+                    json_bytes(sobre), padding_firma(), hashes.SHA256()
+                )
+                sobre["firma"] = _b64(firma)
+                verificar_sobre(sobre, self._publica_firma("alice"))
+
+                with self.assertRaisesRegex(ErrorBlueCrypt, "No se pudo descifrar"):
+                    self._abrir(sobre, "bob")
+
+    def test_clave_privada_equivocada_no_descifra(self):
+        sobre = self._crear_sobre()
+        with self.assertRaisesRegex(ErrorBlueCrypt, "No se pudo abrir la clave"):
+            abrir_sobre(
+                sobre, "bob", self.privadas["carol"]["cifrado"],
+                self._publica_firma("alice"),
+            )
+
+    def test_contrasena_equivocada_no_desbloquea_la_privada(self):
+        with self.assertRaises(ErrorBlueCrypt):
+            cargar_privada(self.claves["alice"]["privada_cifrado"], OTRA_CONTRASENA)
+
+    def test_cada_mensaje_usa_nonce_e_identificador_nuevos(self):
+        primero, segundo = self._crear_sobre(), self._crear_sobre()
+        for campo in ("id", "nonce", "cifrado"):
+            self.assertNotEqual(primero[campo], segundo[campo])
 
     def test_tercero_no_puede_abrir_el_sobre(self):
         sobre = self._crear_sobre()

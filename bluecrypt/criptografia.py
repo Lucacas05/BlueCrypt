@@ -157,7 +157,7 @@ def cargar_privada(pem: bytes, contrasena: str) -> rsa.RSAPrivateKey:
     return clave
 
 
-def _cargar_publica(pem: bytes) -> rsa.RSAPublicKey:
+def cargar_publica(pem: bytes) -> rsa.RSAPublicKey:
     if not isinstance(pem, (bytes, bytearray)):
         raise ErrorBlueCrypt("La clave pública no es válida.")
     try:
@@ -183,19 +183,22 @@ def _padding_oaep() -> padding.OAEP:
     )
 
 
-def _padding_firma() -> padding.PSS:
+def padding_firma() -> padding.PSS:
+    """Parámetros RSA-PSS compartidos por las firmas de mensajes y de red."""
     return padding.PSS(
         mgf=padding.MGF1(algorithm=hashes.SHA256()),
         salt_length=padding.PSS.DIGEST_LENGTH,
     )
 
 
-def _json_canonico(datos: dict[str, Any]) -> bytes:
+def json_bytes(datos: dict[str, Any]) -> bytes:
+    """Ordena el JSON para firmar y verificar exactamente los mismos bytes."""
     return json.dumps(
         datos,
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
+        allow_nan=False,
     ).encode("utf-8")
 
 
@@ -203,7 +206,7 @@ def _metadatos(sobre: dict[str, Any]) -> dict[str, Any]:
     return {campo: sobre[campo] for campo in _CAMPOS_METADATOS}
 
 
-def _validar_nombre(nombre: object, rol: str) -> str:
+def validar_nombre(nombre: object, rol: str) -> str:
     if not isinstance(nombre, str) or not _PATRON_NOMBRE.fullmatch(nombre):
         raise ErrorBlueCrypt(f"El nombre de {rol} no es válido.")
     return nombre
@@ -246,7 +249,7 @@ def _codificar_base64(datos: bytes) -> str:
     return base64.b64encode(datos).decode("ascii")
 
 
-def _decodificar_base64(
+def decodificar_base64(
     valor: object,
     campo: str,
     minimo: int,
@@ -285,8 +288,8 @@ def _validar_esquema_sobre(sobre: object) -> dict[str, bytes]:
     if type(version) is not int or version != 1:
         raise ErrorBlueCrypt("La versión del sobre no es válida.")
 
-    _validar_nombre(sobre["emisor"], "emisor")
-    _validar_nombre(sobre["receptor"], "receptor")
+    validar_nombre(sobre["emisor"], "emisor")
+    validar_nombre(sobre["receptor"], "receptor")
 
     identificador = sobre["id"]
     if not isinstance(identificador, str) or not _PATRON_ID.fullmatch(
@@ -297,28 +300,28 @@ def _validar_esquema_sobre(sobre: object) -> dict[str, bytes]:
     _validar_fecha(sobre["fecha"])
 
     return {
-        "nonce": _decodificar_base64(
+        "nonce": decodificar_base64(
             sobre["nonce"], "nonce", _TAMANO_NONCE, _TAMANO_NONCE
         ),
-        "cifrado": _decodificar_base64(
+        "cifrado": decodificar_base64(
             sobre["cifrado"],
             "cifrado",
             _MIN_BYTES_CIFRADO,
             _MAX_BYTES_CIFRADO,
         ),
-        "clave_emisor": _decodificar_base64(
+        "clave_emisor": decodificar_base64(
             sobre["clave_emisor"],
             "clave_emisor",
             _TAMANO_CLAVE_ENVUELTA,
             _TAMANO_CLAVE_ENVUELTA,
         ),
-        "clave_receptor": _decodificar_base64(
+        "clave_receptor": decodificar_base64(
             sobre["clave_receptor"],
             "clave_receptor",
             _TAMANO_CLAVE_ENVUELTA,
             _TAMANO_CLAVE_ENVUELTA,
         ),
-        "firma": _decodificar_base64(
+        "firma": decodificar_base64(
             sobre["firma"],
             "firma",
             _TAMANO_FIRMA,
@@ -343,12 +346,12 @@ def crear_sobre(
     publica_receptor: bytes,
 ) -> dict[str, object]:
     """Construye, cifra y firma un sobre para emisor y receptor."""
-    emisor = _validar_nombre(emisor, "emisor")
-    receptor = _validar_nombre(receptor, "receptor")
+    emisor = validar_nombre(emisor, "emisor")
+    receptor = validar_nombre(receptor, "receptor")
     datos_texto = _validar_texto(texto)
     privada_firma = _validar_privada_rsa(privada_firma, "firma")
-    clave_publica_emisor = _cargar_publica(publica_emisor)
-    clave_publica_receptor = _cargar_publica(publica_receptor)
+    clave_publica_emisor = cargar_publica(publica_emisor)
+    clave_publica_receptor = cargar_publica(publica_receptor)
 
     metadatos: dict[str, Any] = {
         "version": 1,
@@ -357,7 +360,7 @@ def crear_sobre(
         "emisor": emisor,
         "receptor": receptor,
     }
-    aad = _json_canonico(metadatos)
+    aad = json_bytes(metadatos)
 
     clave_aes = AESGCM.generate_key(bit_length=256)
     nonce = os.urandom(_TAMANO_NONCE)
@@ -376,8 +379,8 @@ def crear_sobre(
     }
     try:
         firma = privada_firma.sign(
-            _json_canonico(sobre),
-            _padding_firma(),
+            json_bytes(sobre),
+            padding_firma(),
             hashes.SHA256(),
         )
     except (TypeError, ValueError) as exc:
@@ -392,18 +395,15 @@ def _verificar_sobre(
 ) -> dict[str, bytes]:
     """Valida el esquema y la firma; devuelve los bytes ya decodificados."""
     decodificados = _validar_esquema_sobre(sobre)
-    clave_publica = _cargar_publica(publica_firma)
-    if not isinstance(sobre, dict):
-        # _validar_esquema_sobre ya lo garantiza; mantiene el tipado claro.
-        raise ErrorBlueCrypt("El sobre debe ser un diccionario.")
-    datos_firmados = _json_canonico(
+    clave_publica = cargar_publica(publica_firma)
+    datos_firmados = json_bytes(
         {campo: valor for campo, valor in sobre.items() if campo != "firma"}
     )
     try:
         clave_publica.verify(
             decodificados["firma"],
             datos_firmados,
-            _padding_firma(),
+            padding_firma(),
             hashes.SHA256(),
         )
     except InvalidSignature as exc:
@@ -414,7 +414,6 @@ def _verificar_sobre(
 def verificar_sobre(sobre: dict[str, object], publica_firma: bytes) -> None:
     """Comprueba el esquema completo y la firma del emisor."""
     _verificar_sobre(sobre, publica_firma)
-    return None
 
 
 def abrir_sobre(
@@ -425,9 +424,6 @@ def abrir_sobre(
 ) -> str:
     """Verifica la firma y descifra el sobre para un participante."""
     decodificados = _verificar_sobre(sobre, publica_firma)
-
-    if not isinstance(sobre, dict):
-        raise ErrorBlueCrypt("El sobre debe ser un diccionario.")
     if not isinstance(nombre, str) or nombre not in (
         sobre["emisor"],
         sobre["receptor"],
@@ -447,7 +443,7 @@ def abrir_sobre(
     if len(clave_aes) != _TAMANO_CLAVE_AES:
         raise ErrorBlueCrypt("No se pudo abrir la clave del mensaje.")
 
-    aad = _json_canonico(_metadatos(sobre))
+    aad = json_bytes(_metadatos(sobre))
     try:
         datos = AESGCM(clave_aes).decrypt(
             decodificados["nonce"],

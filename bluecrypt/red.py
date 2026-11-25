@@ -18,7 +18,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 
 from . import criptografia as cripto
-from .contactos import identidad_local, json_bytes, validar_identidad
+from .contactos import identidad_local, validar_identidad
+from .criptografia import json_bytes
 from .errores import ErrorBlueCrypt
 
 
@@ -75,17 +76,17 @@ def enviar_paquete(canal, paquete):
 
 def _firmar(sesion, datos):
     firma = sesion["privada_firma"].sign(
-        DOMINIO + json_bytes(datos), cripto._padding_firma(), hashes.SHA256()
+        DOMINIO + json_bytes(datos), cripto.padding_firma(), hashes.SHA256()
     )
     return base64.b64encode(firma).decode("ascii")
 
 
 def _verificar(identidad, datos, firma):
     try:
-        valor = cripto._decodificar_base64(firma, "firma de red", 256, 256)
-        publica = cripto._cargar_publica(identidad["publica_firma"].encode("ascii"))
+        valor = cripto.decodificar_base64(firma, "firma de red", 256, 256)
+        publica = cripto.cargar_publica(identidad["publica_firma"].encode("ascii"))
         publica.verify(valor, DOMINIO + json_bytes(datos),
-                       cripto._padding_firma(), hashes.SHA256())
+                       cripto.padding_firma(), hashes.SHA256())
     except (InvalidSignature, ValueError, TypeError) as exc:
         raise ErrorBlueCrypt("La firma del protocolo de red no es válida.") from exc
 

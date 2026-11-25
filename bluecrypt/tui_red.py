@@ -1,34 +1,29 @@
-"""Adaptador de presentación: reutiliza los comandos y el nodo existentes.
-
-Todos sus métodos se ejecutan en un único hilo de trabajo, incluida SQLite.
-"""
+"""Comandos y eventos del chat visual. SQLite se usa en un solo hilo de trabajo."""
 
 import queue
 
 from . import contactos, servicio
 from .errores import ErrorBlueCrypt
 from .nodo import Nodo
-from .terminal_red import InterfazRed
 
 
 class RedVisual:
-    def __init__(self, sesion, ruta, *, puerto=0, interfaz=None, descubrir=True):
+    def __init__(self, sesion, ruta, *, puerto=0, interfaz=None):
+        self.sesion = sesion
+        self.solicitud = None
         self.conexion = servicio.abrir_base(ruta)
         try:
             contactos.preparar(self.conexion)
-            self.nodo = Nodo(sesion, ruta, puerto=puerto, interfaz=interfaz, descubrir=descubrir)
+            self.nodo = Nodo(sesion, ruta, puerto=puerto, interfaz=interfaz)
         except BaseException:
             self.conexion.close()
             raise
-        self.salida = []
-        self.interfaz = InterfazRed(self.nodo, self.conexion, sesion, self.salida.append)
 
     def inicio(self):
         return {
             "puerto": self.nodo.puerto,
-            "direcciones": self.nodo.descubrimiento.direcciones if self.nodo.descubrimiento else [],
+            "interfaz": self.nodo.servidor.getsockname()[0],
             "huella": contactos.huella(self.nodo.identidad),
-            "aviso": self.nodo.aviso,
         }
 
     def eventos(self):
@@ -39,31 +34,69 @@ class RedVisual:
             except queue.Empty:
                 return eventos
             if evento["tipo"] == "solicitud":
-                self.interfaz.solicitud = evento
+                self.solicitud = evento
             elif evento["tipo"] in ("conectado", "fin"):
-                solicitud = self.interfaz.solicitud
-                if solicitud and solicitud["token"] == evento["token"]:
-                    self.interfaz.solicitud = None
+                if self.solicitud and self.solicitud["token"] == evento["token"]:
+                    self.solicitud = None
             if evento["tipo"] == "conectado":
                 try:
                     evento["historial"] = contactos.historial(
-                        self.conexion, self.interfaz.sesion, evento["nombre"]
+                        self.conexion, self.sesion, evento["nombre"]
                     )[-150:]
                 except ErrorBlueCrypt as error:
                     evento["error_historial"] = str(error)
             eventos.append(evento)
 
     def comando(self, linea, token=None):
-        self.salida.clear()
-        if linea.split()[:1] == ["/huella"]:
-            raise ErrorBlueCrypt("La huella ya está visible en el panel superior.")
-        if linea.strip() and not linea.startswith("/"):
+        if not linea.strip():
+            return []
+        if not linea.startswith("/"):
             if token is None:
                 raise ErrorBlueCrypt("Primero conecta y acepta una conversación.")
             self.nodo.enviar(linea, token_esperado=token)
             return []
-        self.interfaz.comando(linea)
-        return list(self.salida)
+
+        partes = linea.split()
+        comando, args = partes[0], partes[1:]
+        if comando == "/ip" and len(args) == 2:
+            try:
+                puerto = int(args[1])
+            except ValueError as exc:
+                raise ErrorBlueCrypt("El puerto debe ser un número.") from exc
+            self.nodo.conectar(args[0], puerto)
+            return ["Conectando por IP. Compara las huellas antes de aceptar."]
+        if comando == "/aceptar" and args in ([], ["VERIFICADA"]):
+            if self.solicitud is None:
+                raise ErrorBlueCrypt("No hay una solicitud pendiente.")
+            if not self.solicitud["conocida"] and args != ["VERIFICADA"]:
+                raise ErrorBlueCrypt("Compara las huellas y usa /aceptar VERIFICADA.")
+            self.nodo.responder(self.solicitud["token"], True)
+            self.solicitud = None
+            return ["Aceptación enviada. Esperando a que el otro usuario acepte."]
+        if comando == "/rechazar" and not args:
+            if self.solicitud is None:
+                raise ErrorBlueCrypt("No hay una solicitud pendiente.")
+            self.nodo.responder(self.solicitud["token"], False)
+            self.solicitud = None
+            return ["Solicitud rechazada."]
+        if comando == "/historial" and not args:
+            mensajes = contactos.historial(self.conexion, self.sesion)
+            salida = [
+                f"{mensaje['fecha']} | {mensaje['emisor']} → "
+                f"{mensaje['receptor']}: {mensaje['texto']}"
+                for mensaje in mensajes
+            ]
+            if not mensajes:
+                salida.append("Todavía no hay mensajes guardados.")
+            salida.append("El historial local de envíos no acredita recepción por el otro equipo.")
+            return salida
+        if comando == "/desconectar" and not args:
+            self.nodo.desconectar()
+            self.solicitud = None
+            return ["Conversación desconectada."]
+        if comando == "/huella" and not args:
+            raise ErrorBlueCrypt("La huella ya está visible en el panel superior.")
+        raise ErrorBlueCrypt("Comando no válido. Usa /ayuda.")
 
     def cerrar(self):
         try:

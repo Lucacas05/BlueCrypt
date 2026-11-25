@@ -1,47 +1,34 @@
 # Estado de BlueCrypt
 
-## Objetivo
+## Alcance
 
-Chat privado por terminal entre dos equipos Linux, Windows o Mac en una red
-local, con comparación inicial de huellas, aceptación mutua, cifrado de extremo
-a extremo e historial local cifrado. Una conversación activa por instancia.
-Sin servidor central, grupos, Bluetooth ni entrega con el compañero desconectado.
+Chat cifrado entre dos equipos de la misma red local, con una sola interfaz
+visual de terminal y conexión por IPv4 y puerto TCP. Sin búsqueda automática,
+servidor central, grupos ni modo de mensajería local antiguo.
 
 ## Implementado
 
-1. Registro y login con claves privadas cifradas y contraseña verificada con bcrypt.
-2. Identidades públicas y huellas SHA-256, contactos guardados por cuenta y
-   rechazo de cambios de clave.
-3. TCP autenticado con retos, aceptación firmada y rechazo de repeticiones.
-4. Mensajes con AES-GCM, claves protegidas con RSA-OAEP y firmas RSA-PSS.
-5. Descubrimiento mDNS/Bonjour y alternativa manual por IP y puerto.
-6. Confirmaciones firmadas e historial cifrado independiente del modo local antiguo.
-7. Terminal compartida por Linux, Windows y Mac, con eventos de red en paralelo
-   y lectura de teclado en el hilo principal.
-8. Solicitud con ambas huellas completas y verificación explícita del primer contacto.
-9. Retirada de GUI, dependencias gráficas, lanzadores y empaquetado `.app`/`.exe`.
-10. Workflow de pruebas para los tres sistemas, sin generación de aplicaciones.
+- Registro y login con bcrypt y claves privadas cifradas.
+- Dos pares RSA independientes por usuario, para cifrado y firma.
+- Identidades públicas, huellas SHA-256 y contactos verificados por cuenta.
+- TCP con retos, aceptación mutua, secuencias firmadas y rechazo de repeticiones.
+- Mensajes con AES-GCM, RSA-OAEP y RSA-PSS.
+- Confirmaciones firmadas e historial local cifrado.
+- Interfaz compacta en macOS/Linux y a pantalla completa en Windows.
+- Pruebas de la interfaz, almacenamiento, criptografía y protocolo.
 
-Las bases existentes se conservan. La terminal usa `datos/` por defecto y admite
-`--datos` para abrir los perfiles de las antiguas aplicaciones de escritorio.
-El modo `--local` permite leer los mensajes originales de un solo ordenador.
+El formato de cuentas, contactos e historial de red se mantiene.
+No se borran tablas antiguas. El acceso al historial del modo local antiguo
+requiere la versión anterior y una copia de la base.
 
-## Validación y trabajo pendiente
+## Pendiente para la entrega
 
-La suite comprueba criptografía, almacenamiento, descubrimiento, protocolo y
-coordinación. Dos procesos reales recorren login, verificación inicial de
-huellas, aceptación mutua, chat bidireccional, logout, nuevo login, reutilización
-de contactos y lectura del historial. Las pruebas exclusivas de permisos POSIX
-se omiten en Windows. El workflow está preparado para Linux, Windows y Mac;
-configurarlo no equivale a haberlo ejecutado en los tres sistemas.
+- Probar dos equipos físicos en la misma red y revisar sus permisos y cortafuegos.
+- Verificar la interfaz en los sistemas que vaya a utilizar el grupo.
+- Guardar capturas de funcionamiento y de rechazos de datos manipulados.
+- Redactar la memoria y preparar la explicación de claves, nonces, firmas,
+  huellas, protección de contraseñas y limitaciones.
+- Entregar el código sin bases, contraseñas ni claves privadas reales.
 
-Pendiente del grupo:
-
-- Probar dos equipos físicos en la misma WiFi y comprobar permisos y router.
-- Capturar el recorrido y los fallos de verificación para la defensa.
-- Redactar la memoria con decisiones, parámetros y limitaciones, incluida la
-  ausencia de secreto hacia adelante y de auditoría independiente.
-- Compartir código e instrucciones sin bases, contraseñas ni claves privadas.
-
-Véanse [README.md](README.md) para instalar y usar el programa y
-[CAMBIOS_WIFI.md](CAMBIOS_WIFI.md) para explicar esta simplificación.
+Las instrucciones están en `README.md` y los recortes realizados en
+`CAMBIOS_WIFI.md`.

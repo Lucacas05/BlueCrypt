@@ -1,11 +1,13 @@
-"""Interfaz visual inline: autenticación, comandos y chat cifrado existentes."""
+"""Interfaz visual de BlueCrypt: autenticación y chat cifrado por IP."""
 
 import argparse
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
+import os
 import sqlite3
+import unicodedata
 
 from rich.text import Text
 from textual.app import App, ComposeResult
@@ -16,25 +18,33 @@ from textual.widgets.option_list import Option
 
 from bluecrypt import servicio
 from bluecrypt.errores import ErrorBlueCrypt
-from bluecrypt.terminal import texto_visible
 from bluecrypt.tui_red import RedVisual
 
 
 COMANDOS = [
-    ("/usuarios", "Actualizar los usuarios anunciados"),
-    ("/conectar NUMERO", "Solicitar una conversación"),
-    ("/ip DIRECCION PUERTO", "Conectar manualmente por IP"),
+    ("/ip DIRECCION PUERTO", "Conectar con el otro equipo"),
     ("/aceptar VERIFICADA", "Aceptar tras comparar las huellas"),
     ("/aceptar", "Aceptar un contacto ya verificado"),
     ("/rechazar", "Rechazar la solicitud pendiente"),
     ("/historial", "Leer el historial verificado"),
     ("/desconectar", "Terminar la conversación"),
     ("/ayuda", "Mostrar todos los comandos"),
-    ("/salir", "Cerrar sesión y retirar el anuncio"),
+    ("/salir", "Cerrar sesión y detener la escucha"),
 ]
 
 AYUDA_VISUAL = "\n".join(f"{comando:<24} {descripcion}" for comando, descripcion in COMANDOS)
 AYUDA_VISUAL += "\n\nEscribe un texto sin / para enviarlo al contacto conectado."
+
+
+def texto_visible(texto):
+    """Muestra los controles recibidos como texto, sin ejecutarlos en la terminal."""
+    resultado = []
+    for caracter in str(texto):
+        if unicodedata.category(caracter).startswith("C") and caracter not in "\n\t":
+            resultado.append(f"\\u{ord(caracter):04x}")
+        else:
+            resultado.append(caracter)
+    return "".join(resultado)
 
 
 def texto_seguro(texto, estilo=None):
@@ -52,7 +62,7 @@ class ConfirmacionSalida(Static):
 
 
 class BlueCryptApp(App):
-    """Una caja bajo el prompt; nunca activa la pantalla alternativa."""
+    """Una caja compacta bajo el prompt, o a pantalla completa en Windows."""
 
     CSS_PATH = "tui.tcss"
     BINDINGS = [
@@ -62,10 +72,10 @@ class BlueCryptApp(App):
     ]
     INLINE_PADDING = 1
 
-    def __init__(self, datos: Path | None = None, *, puerto=0, interfaz=None, descubrir=True):
+    def __init__(self, datos: Path | None = None, *, puerto=0, interfaz=None):
         super().__init__()
         self.ruta_base = (datos or Path(__file__).resolve().parent.parent / "datos") / "bluecrypt.db"
-        self.opciones_red = dict(puerto=puerto, interfaz=interfaz, descubrir=descubrir)
+        self.opciones_red = dict(puerto=puerto, interfaz=interfaz)
         self.sesion = None
         self.red = None
         self.ejecutor = None
@@ -129,7 +139,7 @@ class BlueCryptApp(App):
                         yield RichLog(id="chat", wrap=True, markup=False, highlight=False, max_lines=1000)
                     with Horizontal(id="entrada-red"):
                         yield Static("bluecrypt>", id="prompt")
-                        yield Input(placeholder="/usuarios, /ayuda o un mensaje…", id="linea")
+                        yield Input(placeholder="/ip DIRECCION PUERTO, /ayuda o un mensaje…", id="linea")
             yield Static("", id="aviso", markup=False)
             yield Static(id="atajos")
             with Horizontal(id="salida-contenedor"):
@@ -400,11 +410,12 @@ class BlueCryptApp(App):
             if self.sesion is None:
                 self.avisar("Cuenta creada. Ya puedes iniciar sesión.")
             else:
-                direcciones = ", ".join(self.info_red["direcciones"]) or "Sin anuncio Bonjour; conecta por /ip"
-                self.query_one("#direcciones", Static).update(texto_seguro("📶 Direcciones anunciadas: " + direcciones))
+                direccion = self.info_red["interfaz"]
+                escucha = "todas las interfaces" if direccion == "0.0.0.0" else direccion
+                self.query_one("#direcciones", Static).update(texto_seguro(
+                    f"📶 Escucha: {escucha} | TCP {self.info_red['puerto']} | Conectar: /ip IP PUERTO"
+                ))
                 self.query_one("#huella-resumen", Static).update(texto_seguro("🔒 Tu huella: " + self.info_red["huella"]))
-                if self.info_red["aviso"]:
-                    self.avisar(self.info_red["aviso"])
         else:
             self.query_one("#clave").focus()
 
@@ -433,22 +444,21 @@ class BlueCryptApp(App):
                 await self.cerrar_red()
                 self.action_volver()
                 self.actualizar_estado()
-                self.avisar("Sesión cerrada. Has dejado de anunciarte en la red.")
+                self.avisar("Sesión cerrada. Se ha detenido la escucha de red.")
                 campo.value = ""
                 return
-            salida = await self.en_hilo(self.red.comando, linea, self.token)
+            if linea.strip() == "/ayuda":
+                salida = []
+            else:
+                salida = await self.en_hilo(self.red.comando, linea, self.token)
             campo.value = ""
-            if comando == "/usuarios":
-                vacia = len(self.red.interfaz.lista) == 0
-                texto = "\n\nNo hay anuncios todavía.\n\nEspera unos segundos y usa /usuarios.\nSi no aparecen: /ip DIRECCION PUERTO.\n\nIdentidad pendiente de verificar." if vacia else "\n".join(salida)
-                self.detalle("👥 USUARIOS ANUNCIADOS EN LA RED", texto, centrado=vacia)
-            elif comando == "/historial":
+            if comando == "/historial":
                 self.detalle("📜 Historial de red verificado", "\n\n".join(salida), centrado=len(salida) == 2)
             elif comando == "/ayuda":
                 self.detalle("ⓘ Comandos disponibles", AYUDA_VISUAL)
             elif comando:
                 self.avisar("\n".join(salida))
-                if comando in ("/ip", "/conectar"):
+                if comando == "/ip":
                     self.estado_chat = "Conectando"
                 elif comando == "/desconectar":
                     self.terminar_conversacion()
@@ -537,13 +547,12 @@ def main() -> None:
     parser.add_argument("--datos", type=Path, help="Carpeta de cuentas y claves.")
     parser.add_argument("--puerto", type=int, default=0)
     parser.add_argument("--interfaz", help="IPv4 local de escucha.")
-    parser.add_argument("--sin-descubrimiento", action="store_true")
     argumentos = parser.parse_args()
     if not 0 <= argumentos.puerto <= 65535:
         parser.error("El puerto debe estar entre 0 y 65535.")
-    app = BlueCryptApp(argumentos.datos, puerto=argumentos.puerto, interfaz=argumentos.interfaz, descubrir=not argumentos.sin_descubrimiento)
+    app = BlueCryptApp(argumentos.datos, puerto=argumentos.puerto, interfaz=argumentos.interfaz)
     try:
-        app.run(inline=True)
+        app.run(inline=os.name != "nt")
     finally:
         app.liberar_sesion()
 

@@ -1,4 +1,4 @@
-"""Coordina una única conversación, el descubrimiento y el historial local."""
+"""Coordina una conversación por IP y su historial cifrado."""
 
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -10,7 +10,6 @@ import threading
 import uuid
 
 from . import contactos, servicio
-from .descubrimiento import Descubrimiento
 from .errores import ErrorBlueCrypt
 from .red import Canal
 
@@ -27,7 +26,7 @@ class _Conversacion:
 
 
 class Nodo:
-    def __init__(self, sesion, ruta, puerto=0, interfaz=None, descubrir=True):
+    def __init__(self, sesion, ruta, puerto=0, interfaz=None):
         self.sesion = dict(sesion)
         self.ruta = ruta
         self.identidad = contactos.identidad_local(self.sesion)
@@ -36,8 +35,6 @@ class Nodo:
         self._actual = None
         self._cerrado = threading.Event()
         self._hilos = []
-        self.descubrimiento = None
-        self.aviso = None
         self.servidor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             self.servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -45,11 +42,6 @@ class Nodo:
             self.servidor.listen(4)
             self.servidor.settimeout(0.5)
             self.puerto = self.servidor.getsockname()[1]
-            if descubrir:
-                try:
-                    self.descubrimiento = Descubrimiento(self.identidad, self.puerto, interfaz)
-                except (OSError, ErrorBlueCrypt) as exc:
-                    self.aviso = f"No se pudo iniciar Bonjour: {exc}. Puedes conectar por IP."
             self._lanzar(self._escuchar)
         except BaseException:
             self.servidor.close()
@@ -87,9 +79,9 @@ class Nodo:
                 return
             actual = self._reservar(canal)
             if actual:
-                self._lanzar(self._conversar, actual, False, None, None)
+                self._lanzar(self._conversar, actual, False, None)
 
-    def conectar(self, direccion, puerto, huella_esperada=None):
+    def conectar(self, direccion, puerto):
         try:
             direccion = str(ipaddress.IPv4Address(direccion))
             if type(puerto) is not int or not 1 <= puerto <= 65535:
@@ -101,7 +93,7 @@ class Nodo:
         actual = self._reservar(canal)
         if actual is None:
             raise ErrorBlueCrypt("Ya hay una solicitud o conversación. Desconecta primero.")
-        self._lanzar(self._conversar, actual, True, (direccion, puerto), huella_esperada)
+        self._lanzar(self._conversar, actual, True, (direccion, puerto))
 
     def responder(self, token, aceptar):
         with self._bloqueo:
@@ -111,14 +103,12 @@ class Nodo:
             actual.aceptar = bool(aceptar)
             actual.decision.set()
 
-    def _conversar(self, actual, iniciador, destino, huella_esperada):
+    def _conversar(self, actual, iniciador, destino):
         try:
             if iniciador:
                 actual.socket.connect(destino)
             actual.canal = Canal(actual.socket, self.sesion, iniciador)
             identidad = actual.canal.identificar()
-            if huella_esperada is not None and contactos.huella(identidad) != huella_esperada:
-                raise ErrorBlueCrypt("La identidad no coincide con el anuncio seleccionado.")
             with closing(servicio.abrir_base(self.ruta)) as base:
                 contactos.preparar(base)
                 conocida = contactos.comprobar_contacto(base, self.sesion["nombre"], identidad)
@@ -182,9 +172,6 @@ class Nodo:
             self._evento("enviado", token=actual.token, id=sobre["id"], texto=texto, cifrado=sobre["cifrado"])
             return sobre["id"]
 
-    def usuarios(self):
-        return self.descubrimiento.usuarios() if self.descubrimiento else []
-
     def desconectar(self):
         with self._bloqueo:
             actual = self._actual
@@ -201,8 +188,6 @@ class Nodo:
         self._cerrado.set()
         self.servidor.close()
         self.desconectar()
-        if self.descubrimiento:
-            self.descubrimiento.cerrar()
         for hilo in list(self._hilos):
             hilo.join(timeout=4)
         self.sesion.clear()

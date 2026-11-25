@@ -1,66 +1,52 @@
-# BlueCrypt por terminal y WiFi
+# Simplificación del chat por IP
 
-Cada equipo ejecuta su propia instancia y guarda su identidad e historial.
-El chat utiliza TCP/IP; mDNS/Bonjour permite encontrar al compañero. El sistema
-operativo se ocupa de conectar el equipo a la WiFi. Linux, Windows y Mac
-intercambian el mismo formato de mensajes.
+Se conserva la interfaz visual compacta del último desarrollo. Ahora es la
+única interfaz y se abre con `python -m bluecrypt`. Los paneles, formularios,
+estilos, navegación y confirmación de salida se mantienen.
 
-## Se conserva el sistema de red y criptografía
+## Qué se ha retirado
 
-Se mantienen el registro, el login, las claves privadas protegidas por
-contraseña, las identidades públicas, los contactos verificados, la aceptación
-mutua y las confirmaciones firmadas de recepción. Los mensajes siguen usando
-AES-GCM, RSA-OAEP y RSA-PSS. No se modifica el protocolo ni el formato de la base.
+- Descubrimiento mDNS/Bonjour y dependencias `zeroconf` e `ifaddr`.
+- Comandos `/usuarios` y `/conectar`, y opción `--sin-descubrimiento`.
+- Terminal antigua con menús de texto y su presentación paralela de eventos.
+- Modo `--local`, tabla de mensajes antigua en bases nuevas y funciones que
+  solo utilizaba ese modo.
+- Adaptación entre dos interfaces. `RedVisual` gestiona directamente los
+  comandos de la interfaz conservada.
+- Archivo de instalación opcional de Textual. Todas las dependencias están
+  en `requirements.txt`.
 
-Se conservan el descubrimiento automático, la conexión directa por IP y puerto,
-el límite de una conversación activa y el historial cifrado por cuenta. El modo
-local antiguo continúa disponible con `--local` para acceder a sus mensajes.
+Para conectar, uno de los equipos usa `/ip DIRECCION PUERTO`. El puerto se
+muestra al iniciar sesión. La IP local se consulta en los ajustes del sistema.
 
-## Se retiran las ventanas y la generación de aplicaciones
+## Qué se conserva
 
-Se eliminan la interfaz Qt, sus animaciones y pruebas específicas, el icono y el
-lanzador de Finder. También se retiran las recetas de PyInstaller, los scripts
-de empaquetado, las dependencias gráficas y de compilación y el workflow que
-publicaba aplicaciones `.app` y `.exe`.
+Registro y autenticación, claves privadas protegidas con contraseña, dos pares
+RSA por usuario, AES-GCM, RSA-OAEP y RSA-PSS. También siguen la comparación
+de huellas, aceptación mutua, rechazo de claves cambiadas, secuencias firmadas,
+confirmaciones de recepción e historial cifrado por cuenta.
 
-Cada participante instala Python y `requirements.txt` y abre el programa desde
-su terminal. El nuevo workflow solo ejecuta pruebas en Linux, Windows y Mac.
-No genera paquetes de escritorio.
+Se han quitado comprobaciones internas repetidas y se comparte una única
+serialización JSON para firmas, huellas y sobres. Las funciones criptográficas
+que usan otros archivos tienen nombres públicos.
 
-## La terminal comparte código en los tres sistemas
+## Datos anteriores
 
-Antes el chat leía stdin con `select`, que no admite ese uso en Windows, y
-bloqueaba explícitamente su ejecución en ese sistema. Ahora `input()` lee el
-teclado en el hilo principal y otro hilo presenta las solicitudes y los mensajes
-sin esperar a que el usuario pulse Enter.
+No se borran bases ni se ejecutan migraciones destructivas. Las cuentas,
+contactos e historial de red siguen usando sus tablas y formatos originales.
+Las tablas del modo local antiguo permanecen si ya existían, pero esta versión
+no ofrece su menú de consulta. Para leerlas, usad la versión anterior con una
+copia de la base.
 
-Un bloqueo coordina comandos y eventos. Al salir se detiene y espera al hilo de
-presentación antes de cerrar la red y volver al menú. No queda ningún lector de
-teclado compitiendo con el siguiente login. Las operaciones de SQLite del menú
-y la lectura de contraseñas permanecen en el hilo principal.
+## Pruebas
 
-## La solicitud muestra las dos huellas
+La suite usa datos temporales y prueba el chat desde la interfaz visual sobre
+TCP real en loopback. Comprueba registro, errores de acceso, comparación inicial,
+chat bidireccional, reconexión e historial. Se añaden pruebas de ciphertext/tag
+manipulados con firma exterior válida, clave o contraseña incorrectas,
+repetición persistente y conservación de tablas antiguas.
 
-Cada solicitud muestra tu huella y la del contacto completas. Cada persona
-compara su huella con la que el otro ve para ella, y viceversa. La primera
-conexión exige `/aceptar VERIFICADA` en ambos equipos. Después se guardan las
-claves verificadas y basta `/aceptar` si coinciden en las siguientes conexiones.
-Una clave cambiada sigue bloqueando la conexión.
-
-## Los datos existentes permanecen
-
-La carpeta predeterminada de terminal sigue siendo `datos/`. No se borran bases
-ni se importan identidades automáticamente. Las cuentas de las antiguas
-aplicaciones de escritorio se abren indicando su carpeta con `--datos`; las
-rutas de Mac y Windows están documentadas en el README.
-
-## Validación
-
-La prueba con dos procesos cubre las dos huellas, el rechazo de una aceptación
-sin verificación inicial, chat bidireccional y confirmaciones. También vuelve a
-iniciar sesión en los mismos procesos, recupera contactos e historial y envía
-un nuevo mensaje cifrado con tildes. El arnés prepara la entrada de contraseñas
-ficticias por tubería en Windows; la aplicación mantiene `getpass`.
-
-Las pruebas de loopback no sustituyen una conversación entre dos equipos
-físicos. Queda comprobar ese recorrido en vuestra WiFi.
+Se retiran las pruebas del descubrimiento y de los procesos de la terminal
+antigua porque esos recorridos ya no existen. Las sustituye la cobertura de la
+interfaz que se entrega. Las pruebas automatizadas no sustituyen una
+conversación entre dos equipos físicos en vuestra WiFi.

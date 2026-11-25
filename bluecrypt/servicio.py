@@ -1,11 +1,10 @@
-"""Usuarios, sesiones y mensajes persistentes de BlueCrypt.
+"""Registro, autenticación y almacenamiento de usuarios de BlueCrypt.
 
 La base de datos es local y se considera de confianza para asociar nombres con
 claves públicas. Las claves privadas solo se desbloquean en memoria al iniciar
 sesión; la contraseña no se guarda en la sesión.
 """
 
-import json
 import os
 import re
 import sqlite3
@@ -16,9 +15,6 @@ from bluecrypt.errores import ErrorBlueCrypt
 
 
 _PATRON_NOMBRE = re.compile(r"[a-z0-9_]{3,30}")
-_PATRON_ID = re.compile(r"[0-9a-f]{32}")
-_CAMPOS_INDICE = ("id", "emisor", "receptor", "fecha")
-_BANDEJAS = ("recibidos", "historial")
 
 
 def _preparar_almacen(ruta):
@@ -60,17 +56,6 @@ def _crear_tablas(conexion):
             )
             """
         )
-        conexion.execute(
-            """
-            CREATE TABLE IF NOT EXISTS mensajes (
-                id TEXT PRIMARY KEY,
-                emisor TEXT NOT NULL REFERENCES usuarios(nombre),
-                receptor TEXT NOT NULL REFERENCES usuarios(nombre),
-                fecha TEXT NOT NULL,
-                sobre TEXT NOT NULL
-            )
-            """
-        )
 
 
 def abrir_base(ruta: Path | str) -> sqlite3.Connection:
@@ -99,20 +84,6 @@ def _normalizar_nombre(nombre: str) -> str:
             "letras minúsculas, números o _."
         )
     return normalizado
-
-
-def _validar_sesion(sesion: dict) -> str:
-    if not isinstance(sesion, dict):
-        raise ErrorBlueCrypt("La sesión no es válida. Inicia sesión de nuevo.")
-    nombre = sesion.get("nombre")
-    if not isinstance(nombre, str) or _PATRON_NOMBRE.fullmatch(nombre) is None:
-        raise ErrorBlueCrypt("La sesión no es válida. Inicia sesión de nuevo.")
-    if (
-        sesion.get("privada_cifrado") is None
-        or sesion.get("privada_firma") is None
-    ):
-        raise ErrorBlueCrypt("La sesión no es válida. Inicia sesión de nuevo.")
-    return nombre
 
 
 def registrar_usuario(conexion: sqlite3.Connection, nombre: str, contrasena: str) -> None:
@@ -173,11 +144,7 @@ def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -
     if fila is None:
         raise error_generico
 
-    try:
-        correcta = criptografia.verifica_contrasena(contrasena, fila["hash_contrasena"])
-    except (ErrorBlueCrypt, TypeError, ValueError):
-        correcta = False
-    if correcta is not True:
+    if not criptografia.verifica_contrasena(contrasena, fila["hash_contrasena"]):
         raise error_generico
 
     try:
@@ -192,220 +159,6 @@ def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -
         "nombre": nombre,
         "privada_cifrado": privada_cifrado,
         "privada_firma": privada_firma,
-    }
-
-
-def listar_usuarios(conexion: sqlite3.Connection) -> list[str]:
-    filas = conexion.execute("SELECT nombre FROM usuarios ORDER BY nombre ASC")
-    return [fila["nombre"] for fila in filas]
-
-
-def _publica_firma(conexion, nombre, cache=None):
-    if cache is not None and nombre in cache:
-        return cache[nombre]
-    fila = conexion.execute(
-        "SELECT publica_firma FROM usuarios WHERE nombre = ?", (nombre,)
-    ).fetchone()
-    if fila is None:
-        raise ErrorBlueCrypt("No se puede verificar el mensaje: el remitente no existe.")
-    clave = fila["publica_firma"]
-    if cache is not None:
-        cache[nombre] = clave
-    return clave
-
-
-def _cargar_sobre(serializado) -> dict:
-    if not isinstance(serializado, str):
-        raise ErrorBlueCrypt("El mensaje guardado no es verificable.")
-    try:
-        sobre = json.loads(serializado)
-    except (TypeError, ValueError, RecursionError):
-        raise ErrorBlueCrypt("El mensaje guardado no es verificable.") from None
-    if not isinstance(sobre, dict):
-        raise ErrorBlueCrypt("El mensaje guardado no es verificable.")
-    return sobre
-
-
-def _comprobar_indices(fila, sobre) -> None:
-    for campo in _CAMPOS_INDICE:
-        if sobre.get(campo) != fila[campo]:
-            raise ErrorBlueCrypt("Los datos del mensaje no coinciden con el sobre.")
-
-
-def _serializar_sobre(sobre) -> str:
-    try:
-        return json.dumps(
-            sobre, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        )
-    except (TypeError, ValueError):
-        raise ErrorBlueCrypt("El mensaje no se puede guardar.") from None
-
-
-def enviar_mensaje(
-    conexion: sqlite3.Connection, sesion: dict, receptor: str, texto: str
-) -> str:
-    """Cifra, firma y guarda un mensaje; devuelve su identificador."""
-    emisor = _validar_sesion(sesion)
-
-    try:
-        receptor = _normalizar_nombre(receptor)
-    except ErrorBlueCrypt:
-        raise ErrorBlueCrypt("El destinatario no es válido.") from None
-
-    fila_emisor = conexion.execute(
-        "SELECT publica_cifrado, publica_firma FROM usuarios WHERE nombre = ?",
-        (emisor,),
-    ).fetchone()
-    if fila_emisor is None:
-        raise ErrorBlueCrypt("La sesión no es válida. Inicia sesión de nuevo.")
-
-    fila_receptor = conexion.execute(
-        "SELECT publica_cifrado FROM usuarios WHERE nombre = ?", (receptor,)
-    ).fetchone()
-    if fila_receptor is None:
-        raise ErrorBlueCrypt("El destinatario no existe.")
-
-    sobre = criptografia.crear_sobre(
-        emisor,
-        receptor,
-        texto,
-        sesion["privada_firma"],
-        fila_emisor["publica_cifrado"],
-        fila_receptor["publica_cifrado"],
-    )
-    guardar_sobre(conexion, sobre)
-    return sobre["id"]
-
-
-def guardar_sobre(conexion: sqlite3.Connection, sobre: dict) -> None:
-    """Verifica un sobre con la clave pública de la base antes de guardarlo."""
-    if not isinstance(sobre, dict):
-        raise ErrorBlueCrypt("El sobre no es válido.")
-    emisor = sobre.get("emisor")
-    if not isinstance(emisor, str):
-        raise ErrorBlueCrypt("El sobre no es válido.")
-
-    # La clave de verificación se toma de la base de datos de confianza, nunca
-    # de datos aportados por el propio sobre.
-    publica_firma = _publica_firma(conexion, emisor)
-    criptografia.verificar_sobre(sobre, publica_firma)
-
-    receptor = sobre["receptor"]
-    existentes = {
-        fila["nombre"]
-        for fila in conexion.execute(
-            "SELECT nombre FROM usuarios WHERE nombre IN (?, ?)", (emisor, receptor)
-        )
-    }
-    if existentes != {emisor, receptor}:
-        raise ErrorBlueCrypt("El remitente o el destinatario no existen.")
-
-    duplicado = conexion.execute(
-        "SELECT 1 FROM mensajes WHERE id = ?", (sobre["id"],)
-    ).fetchone()
-    if duplicado is not None:
-        raise ErrorBlueCrypt("Ese mensaje ya está guardado.")
-
-    try:
-        with conexion:
-            conexion.execute(
-                """
-                INSERT INTO mensajes (id, emisor, receptor, fecha, sobre)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (
-                    sobre["id"],
-                    emisor,
-                    receptor,
-                    sobre["fecha"],
-                    _serializar_sobre(sobre),
-                ),
-            )
-    except sqlite3.IntegrityError:
-        # Puede ocurrir si otra conexión guardó el mismo identificador entre
-        # la comprobación anterior y la inserción.
-        raise ErrorBlueCrypt("Ese mensaje ya está guardado.") from None
-
-
-def listar_mensajes(
-    conexion: sqlite3.Connection, sesion: dict, bandeja: str = "recibidos"
-) -> list[dict]:
-    """Devuelve solo metadatos ya verificados, sin descifrar el contenido."""
-    nombre = _validar_sesion(sesion)
-    if bandeja not in _BANDEJAS:
-        raise ErrorBlueCrypt("Bandeja desconocida.")
-
-    if bandeja == "recibidos":
-        filas = conexion.execute(
-            """
-            SELECT id, emisor, receptor, fecha, sobre
-            FROM mensajes WHERE receptor = ?
-            ORDER BY fecha ASC, id ASC
-            """,
-            (nombre,),
-        ).fetchall()
-    else:
-        filas = conexion.execute(
-            """
-            SELECT id, emisor, receptor, fecha, sobre
-            FROM mensajes WHERE emisor = ? OR receptor = ?
-            ORDER BY fecha ASC, id ASC
-            """,
-            (nombre, nombre),
-        ).fetchall()
-
-    claves_publicas = {}
-    resumenes = []
-    for fila in filas:
-        sobre = _cargar_sobre(fila["sobre"])
-        _comprobar_indices(fila, sobre)
-        publica_firma = _publica_firma(conexion, sobre["emisor"], claves_publicas)
-        criptografia.verificar_sobre(sobre, publica_firma)
-        resumenes.append(
-            {
-                "id": sobre["id"],
-                "emisor": sobre["emisor"],
-                "receptor": sobre["receptor"],
-                "fecha": sobre["fecha"],
-            }
-        )
-    return resumenes
-
-
-def leer_mensaje(conexion: sqlite3.Connection, sesion: dict, id_mensaje: str) -> dict:
-    """Verifica la firma y descifra un mensaje si la sesión participa en él."""
-    nombre = _validar_sesion(sesion)
-    if not isinstance(id_mensaje, str) or _PATRON_ID.fullmatch(id_mensaje) is None:
-        raise ErrorBlueCrypt("El mensaje no existe o no tienes acceso.")
-
-    fila = conexion.execute(
-        "SELECT id, emisor, receptor, fecha, sobre FROM mensajes WHERE id = ?",
-        (id_mensaje,),
-    ).fetchone()
-    if fila is None or nombre not in (fila["emisor"], fila["receptor"]):
-        raise ErrorBlueCrypt("El mensaje no existe o no tienes acceso.")
-
-    sobre = _cargar_sobre(fila["sobre"])
-    _comprobar_indices(fila, sobre)
-    if nombre not in (sobre["emisor"], sobre["receptor"]):
-        raise ErrorBlueCrypt("El mensaje no existe o no tienes acceso.")
-
-    publica_firma = _publica_firma(conexion, sobre["emisor"])
-    # La verificación se hace antes de intentar descifrar.
-    criptografia.verificar_sobre(sobre, publica_firma)
-    try:
-        texto = criptografia.abrir_sobre(
-            sobre, nombre, sesion["privada_cifrado"], publica_firma
-        )
-    except (ErrorBlueCrypt, TypeError, ValueError):
-        raise ErrorBlueCrypt("No se pudo abrir el mensaje.") from None
-
-    return {
-        "id": sobre["id"],
-        "emisor": sobre["emisor"],
-        "receptor": sobre["receptor"],
-        "fecha": sobre["fecha"],
-        "texto": texto,
     }
 
 

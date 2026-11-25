@@ -1,22 +1,18 @@
-"""Pruebas opcionales del acceso visual, con cuentas exclusivamente temporales."""
+"""Pruebas de la interfaz visual con cuentas exclusivamente temporales."""
 
-import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
 
-TEXTUAL_DISPONIBLE = importlib.util.find_spec("textual") is not None
-if TEXTUAL_DISPONIBLE:
-    from bluecrypt.tui import BlueCryptApp
-    from textual.widgets import ContentSwitcher, Input, OptionList
+from bluecrypt.tui import BlueCryptApp
+from textual.widgets import ContentSwitcher, Input, OptionList
 
 
-@unittest.skipUnless(TEXTUAL_DISPONIBLE, "Instala requirements-tui.txt para probar la TUI")
 class PruebasTui(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temporal = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporal.cleanup)
-        self.app = BlueCryptApp(Path(self.temporal.name), descubrir=False, interfaz="127.0.0.1")
+        self.app = BlueCryptApp(Path(self.temporal.name), interfaz="127.0.0.1")
         self.addCleanup(self.app.liberar_sesion)
 
     async def abrir_formulario(self, pilot, indice):
@@ -105,6 +101,30 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
             await pilot.pause(1.8)
             self.assertFalse(self.app.is_running)
 
+    async def test_comandos_por_ip_rechazan_entradas_invalidas(self):
+        from bluecrypt import servicio
+        from bluecrypt.errores import ErrorBlueCrypt
+        from bluecrypt.tui_red import RedVisual
+
+        base = servicio.abrir_base(self.app.ruta_base)
+        try:
+            servicio.registrar_usuario(base, "ana", "Frase de pruebas para comandos")
+            sesion = servicio.iniciar_sesion(base, "ana", "Frase de pruebas para comandos")
+        finally:
+            base.close()
+        red = RedVisual(sesion, self.app.ruta_base, interfaz="127.0.0.1")
+        self.addCleanup(servicio.cerrar_sesion, sesion)
+        self.addCleanup(red.cerrar)
+        self.assertEqual(red.comando("   "), [])
+        for comando in (
+            "/usuarios", "/conectar 1", "/ip", "/ip no-es-ip 43123",
+            "/ip 127.0.0.1 cero", "/ip 127.0.0.1 0", "/ip 127.0.0.1 65536",
+            "/aceptar VERIFICADA", "/rechazar", "Mensaje sin conversación",
+        ):
+            with self.subTest(comando=comando):
+                with self.assertRaises(ErrorBlueCrypt):
+                    red.comando(comando)
+
     async def test_chat_real_vistas_y_reconexion(self):
         import asyncio
         from bluecrypt import servicio
@@ -118,11 +138,13 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
             sesion = servicio.iniciar_sesion(conexion, 'luis', 'Frase de prueba de Luis 2026')
         finally:
             conexion.close()
-        compa = RedVisual(sesion, ruta, interfaz='127.0.0.1', descubrir=False)
+        compa = RedVisual(sesion, ruta, interfaz='127.0.0.1')
         self.addCleanup(servicio.cerrar_sesion, sesion)
         self.addCleanup(compa.cerrar)
 
         async def comando(linea):
+            # La prueba llama al método directamente; espera al sondeo de eventos.
+            await esperar(lambda: not self.app.procesando_red)
             self.app.query_one('#linea', Input).value = linea
             await self.app.ejecutar_linea()
 
@@ -142,7 +164,7 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
             await self.abrir_formulario(pilot, 1)
             self.rellenar('Frase de prueba 2026')
             await self.app.confirmar()
-            for cmd, titulo in [('/usuarios', 'USUARIOS'), ('/historial', 'Historial'), ('/ayuda', 'Comandos')]:
+            for cmd, titulo in [('/historial', 'Historial'), ('/ayuda', 'Comandos')]:
                 await comando(cmd)
                 self.assertIn(titulo, str(self.app.query_one('#titulo-detalle').render()))
                 await pilot.press('escape')
@@ -150,12 +172,17 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(self.app.salida_pendiente)
                 self.assertIsNotNone(self.app.sesion)
             self.assertNotIn('/huella', str(self.app.query_one('#detalle').render()))
+            self.assertNotIn('/usuarios', str(self.app.query_one('#detalle').render()))
+            self.assertNotIn('/conectar', str(self.app.query_one('#detalle').render()))
+            self.assertIn('/ip DIRECCION PUERTO', str(self.app.query_one('#detalle').render()))
             await comando('/huella')
             self.assertEqual(self.app.query_one('#red-vistas', ContentSwitcher).current, 'dashboard')
             self.assertIn('visible', str(self.app.query_one('#aviso').render()))
             await comando(f'/ip 127.0.0.1 {compa.nodo.puerto}')
-            await esperar(lambda: self.app.token is not None and compa.interfaz.solicitud is not None)
-            token_compa = compa.interfaz.solicitud['token']
+            await esperar(lambda: self.app.token is not None and compa.solicitud is not None)
+            token_compa = compa.solicitud['token']
+            await comando('/aceptar')
+            self.assertIn('Compara las huellas', str(self.app.query_one('#aviso').render()))
             await comando('/aceptar VERIFICADA')
             compa.comando('/aceptar VERIFICADA')
             await esperar(lambda: self.app.estado_chat == 'Conectado')
@@ -169,7 +196,7 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(self.app.token)
             await esperar(lambda: compa.nodo._actual is None)
             await comando(f'/ip 127.0.0.1 {compa.nodo.puerto}')
-            await esperar(lambda: self.app.token is not None and compa.interfaz.solicitud is not None)
+            await esperar(lambda: self.app.token is not None and compa.solicitud is not None)
             await comando('/aceptar')
             compa.comando('/aceptar')
             await esperar(lambda: self.app.estado_chat == 'Conectado')

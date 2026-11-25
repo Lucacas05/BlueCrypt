@@ -1,4 +1,4 @@
-"""Pruebas de usuarios, sesiones, mensajes y almacenamiento de BlueCrypt."""
+"""Pruebas de registro, sesiones y almacenamiento de usuarios."""
 
 from pathlib import Path
 import tempfile
@@ -42,7 +42,7 @@ class PruebasRegistro(CasoConBaseTemporal):
             self.conexion, "  Ana_01  ", CONTRASENAS["ana"]
         )
 
-        self.assertEqual(servicio.listar_usuarios(self.conexion), ["ana_01"])
+        self.assertEqual(self.conexion.execute("SELECT nombre FROM usuarios").fetchone()[0], "ana_01")
         fila = self.conexion.execute(
             "SELECT * FROM usuarios WHERE nombre = ?", ("ana_01",)
         ).fetchone()
@@ -104,42 +104,36 @@ class PruebasSesion(CasoConBaseTemporal):
         self.assertEqual(str(error_usuario.exception), mensaje)
         self.assertEqual(str(error_nombre.exception), mensaje)
 
-    def test_usuarios_y_mensajes_persisten_tras_reconectar_la_base(self):
-        self.registrar("luis")
+    def test_cuenta_persiste_tras_reabrir_la_base(self):
         self.registrar("ana")
-        self.assertEqual(
-            servicio.listar_usuarios(self.conexion), ["ana", "luis"]
-        )
+        self.conexion.close()
+        self.conexion = servicio.abrir_base(self.ruta)
+        self.addCleanup(self.conexion.close)
 
-        sesion_ana = self.iniciar("ana")
-        texto = "Este mensaje debe sobrevivir a la reconexión."
-        identificador = servicio.enviar_mensaje(
-            self.conexion, sesion_ana, "luis", texto
-        )
-        servicio.cerrar_sesion(sesion_ana)
+        sesion = self.iniciar("ana")
+        self.assertEqual(sesion["nombre"], "ana")
+        servicio.cerrar_sesion(sesion)
+        self.assertEqual(sesion, {})
 
+    def test_base_nueva_no_crea_mensajeria_local_antigua(self):
+        tablas = {
+            fila[0] for fila in self.conexion.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        self.assertEqual(tablas, {"usuarios"})
+
+    def test_abrir_base_no_borra_tablas_antiguas(self):
+        with self.conexion:
+            self.conexion.execute("CREATE TABLE mensajes (texto TEXT)")
+            self.conexion.execute("INSERT INTO mensajes VALUES ('dato antiguo')")
         self.conexion.close()
         self.conexion = servicio.abrir_base(self.ruta)
         self.addCleanup(self.conexion.close)
         self.assertEqual(
-            servicio.listar_usuarios(self.conexion), ["ana", "luis"]
+            self.conexion.execute("SELECT texto FROM mensajes").fetchone()[0],
+            "dato antiguo",
         )
-
-        sesion_luis = self.iniciar("luis")
-        resumenes = servicio.listar_mensajes(
-            self.conexion, sesion_luis, "recibidos"
-        )
-        self.assertIn(identificador, [m["id"] for m in resumenes])
-        leido = servicio.leer_mensaje(
-            self.conexion, sesion_luis, identificador
-        )
-        self.assertEqual(leido["texto"], texto)
-
-        sesion_ana = self.iniciar("ana")
-        historial = servicio.listar_mensajes(
-            self.conexion, sesion_ana, "historial"
-        )
-        self.assertIn(identificador, [m["id"] for m in historial])
 
 
 if __name__ == "__main__":

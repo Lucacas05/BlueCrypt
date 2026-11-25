@@ -12,13 +12,30 @@ cryptography==48.0.1
     # via
     #   -c requirements.txt
     #   -r requirements.in
-ifaddr==0.2.0
+linkify-it-py==2.2.0
+    # via markdown-it-py
+markdown-it-py==4.3.0
     # via
-    #   -r requirements.in
-    #   zeroconf
+    #   mdit-py-plugins
+    #   rich
+    #   textual
+mdit-py-plugins==0.7.0
+    # via textual
+mdurl==0.1.2
+    # via markdown-it-py
+platformdirs==4.14.8
+    # via textual
 pycparser==3.12
     # via
     #   -c requirements.txt
     #   cffi
-zeroconf==0.154.0
+pygments==2.21.0
+    # via
+    #   rich
+    #   textual
+rich==15.0.0
+    # via textual
+textual==8.2.8
     # via -r requirements.in
+typing-extensions==4.16.0
+    # via textual
