@@ -72,6 +72,21 @@ class PruebasContactos(unittest.TestCase):
         with self.assertRaises(ErrorBlueCrypt):
             contactos.historial(self.bases[1], luis)
 
+    def test_historial_rechaza_sobres_que_no_son_objetos(self):
+        ana, luis = self.sesiones
+        identidad = contactos.identidad_local(ana)
+        base = self.bases[1]
+        contactos.confiar(base, "luis", identidad)
+        sobre = contactos.crear_mensaje(ana, contactos.identidad_local(luis), "Hola")
+        contactos.guardar_mensaje(base, luis, identidad, sobre, True)
+
+        for serializado in ("[]", "null"):
+            with self.subTest(serializado=serializado):
+                with base:
+                    base.execute("UPDATE mensajes_red SET sobre = ?", (serializado,))
+                with self.assertRaisesRegex(ErrorBlueCrypt, "mensaje no verificable"):
+                    contactos.historial(base, luis)
+
     def test_cambio_de_clave_bloqueado_y_contacto_sin_privadas(self):
         identidad = contactos.identidad_local(self.sesiones[1])
         contactos.confiar(self.bases[0], "ana", identidad)

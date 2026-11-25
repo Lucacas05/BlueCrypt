@@ -153,6 +153,8 @@ def historial(conexion, sesion, nombre_contacto=None):
         try:
             contacto = validar_identidad(json.loads(fila[0]))
             sobre = json.loads(serializado)
+            if not isinstance(sobre, dict):
+                raise ErrorBlueCrypt("El historial contiene un mensaje no verificable.")
             texto = abrir_mensaje(sesion, contacto, sobre,
                                   sobre.get("emisor") == nombre)
         except (ValueError, TypeError, KeyError, RecursionError) as exc:
