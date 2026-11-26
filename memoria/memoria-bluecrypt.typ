@@ -8,11 +8,11 @@
 #let correo-2 = "________________________________"
 #let repo = "https://github.com/Lucacas05/BlueCrypt"
 #let evidencia = (
-  none, // 1. Registro o acceso
+  "capturas/01-acceso.png", // 1. Registro o acceso
   none, // 2. Comparación de huellas
   none, // 3. Mensaje y confirmación
   none, // 4. Historial
-  none, // 5. Rechazo de firma
+  "capturas/05-firma.png", // 5. Rechazo de firma
 )
 
 #set document(title: "BlueCrypt · Memoria de la práctica final")
@@ -84,7 +84,7 @@
 #set page(
   header: context [
     #set text(fill: azul)
-    BlueCrypt · Borrador #h(1fr) Criptografía y Seguridad Informática
+    BlueCrypt #h(1fr) Criptografía y Seguridad Informática
     #line(length: 100%, stroke: 0.55pt + azul)
   ],
   footer: context [
@@ -98,7 +98,7 @@
 
 Hemos desarrollado BlueCrypt para que dos personas puedan intercambiar mensajes cifrados desde equipos de una misma red local. Cada participante inicia sesión en su propia instalación y se conecta al otro por IPv4 y un puerto TCP. Cada equipo conserva sus cuentas, contactos e historial en SQLite. Así podemos repetir la demo, cerrar la conexión y volver a consultar los mensajes guardados.
 
-El flujo normal es registrar una cuenta, iniciar sesión, conectar por IP, comparar las huellas de los contactos y aceptar la conversación en los dos equipos. A partir de ahí, la interfaz permite enviar mensajes y consultar el historial. La captura de la primera conexión se incorporará en la figura 2, y el intercambio de mensajes, en la figura 3.
+El flujo normal es registrar una cuenta, iniciar sesión, conectar por IP, comparar las huellas de los contactos y aceptar la conversación en los dos equipos. A partir de ahí, la interfaz permite enviar mensajes y consultar el historial.
 
 #table(
   columns: (55mm, 1fr),
@@ -129,7 +129,7 @@ La copia local de un envío indica que el emisor guardó el sobre. La confirmaci
 
 Al registrarse, el usuario elige un nombre y una contraseña. Aceptamos nombres de entre 3 y 30 caracteres tras normalizarlos. La contraseña debe ocupar entre 12 y 72 bytes en UTF-8 y se usa tal como se escribe. El límite superior corresponde a bcrypt y se comprueba antes de calcular el hash.
 
-Usamos `bcrypt.hashpw` con una sal nueva por cuenta y un coste de 12. SQLite guarda el resultado que incluye los parámetros y la sal. Durante el inicio de sesión, `bcrypt.checkpw` comprueba la contraseña introducida. Si las credenciales fallan, mostramos «Usuario o contraseña incorrectos». Si el usuario no existe, comparamos la contraseña con un hash bcrypt señuelo de coste 12, de modo que la respuesta tarda lo mismo y el tiempo no revela qué cuentas existen. Si son correctas, la contraseña también permite abrir las dos claves privadas para esa sesión. La figura 1 recogerá un ejemplo de acceso con la cuenta de prueba.
+Usamos `bcrypt.hashpw` con una sal nueva por cuenta y un coste de 12. SQLite guarda el resultado que incluye los parámetros y la sal. Durante el inicio de sesión, `bcrypt.checkpw` comprueba la contraseña introducida. Si las credenciales fallan, mostramos «Usuario o contraseña incorrectos». Si el usuario no existe, comparamos la contraseña con un hash bcrypt señuelo de coste 12, para reducir las diferencias de tiempo entre intentos fallidos. Cuando las credenciales son correctas, la contraseña también permite abrir las dos claves privadas para esa sesión. La figura 1 muestra la sesión de la cuenta de prueba después de autenticarse.
 
 La práctica 1 nos sirvió para distinguir un hash rápido, como SHA-256, de una función pensada para contraseñas. La sal hace que dos contraseñas iguales produzcan resultados distintos y el coste de bcrypt encarece cada intento de comprobación.
 
@@ -141,7 +141,7 @@ Ciframos la clave AES con RSA-2048 y OAEP, con SHA-256 tanto para el hash como p
 
 == Generación y almacenamiento
 
-Cada cuenta tiene dos pares RSA-2048 con exponente público 65537. Un par se dedica al cifrado de claves AES y el otro a la firma. Las privadas se serializan en PKCS#8 y se cifran con AES-256-GCM. La clave de ese cifrado se deriva de la contraseña con scrypt (N = 2#super[17], r = 8, p = 1, unos 128 MiB por intento) y una sal aleatoria de 16 bytes. La cabecera y la sal se autentican como AAD. Así, quien robe la base no encuentra un camino más barato que bcrypt para probar contraseñas. Descartamos `BestAvailableEncryption` porque en nuestra versión de `cryptography` usa PBKDF2 con solo 2048 iteraciones. Las cuentas antiguas se vuelven a cifrar al iniciar sesión. Se desbloquean en memoria al iniciar sesión. Las públicas se intercambian al conectar. En macOS y Linux el programa solicita permisos 700 para el directorio nuevo y aplica 600 al archivo SQLite.
+Cada cuenta tiene dos pares RSA-2048 con exponente público 65537. Un par se dedica al cifrado de claves AES y el otro a la firma. Las privadas se serializan en `PKCS#8` y se cifran con AES-256-GCM. La clave de ese cifrado se deriva de la contraseña con scrypt (N = 2#super[17], r = 8, p = 1, unos 128 MiB por intento) y una sal aleatoria de 16 bytes. La cabecera y la sal se autentican como AAD. El coste de memoria de scrypt encarece cada intento de adivinar la contraseña a partir de una privada cifrada. Tras autenticarse, el usuario desbloquea ambas privadas en memoria. En las cuentas antiguas, la aplicación lee el PEM cifrado y vuelve a proteger las privadas con el formato actual. Las públicas se intercambian al conectar. En macOS y Linux el programa solicita permisos 700 para el directorio nuevo y aplica 600 al archivo SQLite.
 
 #pagebreak()
 = Integridad, firma e identidad del contacto
@@ -154,7 +154,7 @@ En la práctica 2 observamos que cifrar por sí solo, como sucedía en el ejempl
 
 == Qué garantiza la firma
 
-Firmamos todos los campos del sobre, salvo el campo de la propia firma, con RSA-PSS y SHA-256. PSS usa MGF1 con SHA-256 y una sal de 32 bytes. Ordenamos el JSON antes de firmar para que emisor y receptor trabajen con los mismos bytes. Al recibir, se comprueba la firma con la clave pública de firma del contacto antes de abrir la clave AES y comprobar GCM. Una firma inválida detiene el procesamiento. La figura 5 recogerá la prueba que comprueba este rechazo.
+Firmamos todos los campos del sobre, salvo el campo de la propia firma, con RSA-PSS y SHA-256. PSS usa MGF1 con SHA-256 y una sal de 32 bytes. Ordenamos el JSON antes de firmar para que emisor y receptor trabajen con los mismos bytes. Al recibir, se comprueba la firma con la clave pública de firma del contacto antes de abrir la clave AES y comprobar GCM. Una firma inválida detiene el procesamiento. La figura 5 recoge la salida de la prueba de rechazo.
 
 == Cómo sabemos con quién hablamos
 
@@ -169,7 +169,7 @@ El texto viaja cifrado. La IP, las claves públicas y otros metadatos como los n
 #pagebreak()
 = Pruebas de funcionamiento y seguridad
 
-La suite automatizada ejecuta 28 pruebas. Se comprobó en macOS con Python 3.14.10 y el entorno virtual del proyecto en la revisión indicada en portada. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
+Las 28 pruebas pasaron en macOS con Python 3.14.10 (72,906 s). También comprobamos la instalación de las dependencias y la ejecución de `python -m bluecrypt --help` en un entorno limpio con Python 3.12. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
 
 #table(
   columns: (49mm, 1fr),
@@ -187,13 +187,13 @@ La suite automatizada ejecuta 28 pruebas. Se comprobó en macOS con Python 3.14.
   [Sobre guardado con formato incorrecto], [La lectura del historial lo rechaza y devuelve un aviso controlado.],
 )
 
-== Tres casos que explicaremos en la defensa
+== Tres casos de rechazo y sus causas
 
 + *Firma modificada.* La firma vincula los campos del sobre con la clave privada del emisor. Si la firma cambia, la verificación con su pública falla y el texto no se descifra.
 + *Cifrado o etiqueta manipulados.* La verificación de GCM falla y el receptor no obtiene el texto. La prueba aísla esta comprobación al volver a firmar el sobre en un entorno de prueba.
 + *Repetición de un envío.* Los valores de sesión y secuencia impiden aceptar un paquete repetido; al guardar un mensaje, el identificador único evita que el mismo sobre se registre dos veces para la misma cuenta.
 
-La demostración entre dos equipos quedará documentada con las figuras 2 a 4. Los resultados de esa sesión se añadirán tras realizarla.
+El procedimiento para repetir la prueba entre equipos físicos se detalla en el apartado 5.
 
 #pagebreak()
 = Instalación y reproducción
@@ -243,16 +243,16 @@ Guiones de *Práctica 1. Funciones hash* y *Práctica 2. Cifrado*. Apuntes M3 de
 
 #pagebreak()
 #heading(numbering: none)[Anexo A. Capturas de la demostración]
-Se usarán cuentas y mensajes de prueba. Las capturas deben mostrar la evidencia citada en la memoria sin incluir contraseñas ni claves privadas.
+Las figuras 1 y 5 proceden de ejecuciones locales en macOS.
 
-#captura(1, [Registro o acceso con una cuenta de prueba.], [Añadir la pantalla de acceso correcto y, si cabe, un intento rechazado.])
+#captura(1, [Sesión de ana_mac tras el registro y el inicio de sesión. Vista de la interfaz exportada durante la prueba local.], [Añadir la pantalla de acceso correcto y, si cabe, un intento rechazado.])
 #captura(2, [Comparación de huellas durante la primera conexión.], [Añadir las dos terminales con las huellas cruzadas antes de aceptar.])
 #captura(3, [Mensaje recibido y confirmación de recepción.], [Mostrar el mensaje de prueba, el aviso de verificación y el recibo firmado en el emisor.])
 
 #pagebreak()
 #heading(numbering: none)[Anexo A. Capturas de la demostración (continuación)]
 #captura(4, [Recuperación del historial cifrado desde la aplicación.], [Añadir la salida de /historial tras desconectar o volver a conectar.])
-#captura(5, [Prueba de rechazo de una firma modificada.], [Añadir la salida de unittest con el nombre de la prueba y el resultado.])
+#captura(5, [Salida de unittest en macOS. El resultado «OK» confirma que verificar la firma modificada y abrir el sobre provocaron el rechazo esperado.], [Añadir la salida de unittest con el nombre de la prueba y el resultado.])
 
 *Datos de la prueba entre equipos*
 
