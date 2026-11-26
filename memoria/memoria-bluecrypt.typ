@@ -7,7 +7,6 @@
 #let alumno-2 = "________________________________"
 #let correo-2 = "________________________________"
 #let repo = "https://github.com/Lucacas05/BlueCrypt"
-#let revision = "7523316"
 #let evidencia = (
   none, // 1. Registro o acceso
   none, // 2. Comparación de huellas
@@ -77,11 +76,7 @@
     [*Correo*], [#correo-2],
   )
   #v(6mm)
-  #link(repo) \
-  Rama `simplificar-cli-ip` · commit #raw(revision)
-
-  #v(8mm)
-  _Borrador pendiente de completar con los datos del grupo y las capturas_
+  #link(repo)
 ]
 
 #pagebreak()
