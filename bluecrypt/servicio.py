@@ -130,6 +130,8 @@ def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -
     try:
         nombre = _normalizar_nombre(nombre)
     except ErrorBlueCrypt:
+        # Gastamos el mismo bcrypt que con un usuario real para no dar pistas por tiempo.
+        criptografia.verifica_contrasena(contrasena, criptografia.HASH_SENUELO)
         raise error_generico from None
 
     fila = conexion.execute(
@@ -139,7 +141,9 @@ def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -
         """,
         (nombre,),
     ).fetchone()
-    if fila is None or not criptografia.verifica_contrasena(contrasena, fila["hash_contrasena"]):
+    # Si el usuario no existe comparamos con un hash señuelo: tarda lo mismo.
+    hash_guardado = fila["hash_contrasena"] if fila is not None else criptografia.HASH_SENUELO
+    if not criptografia.verifica_contrasena(contrasena, hash_guardado) or fila is None:
         raise error_generico
 
     # Solo abrimos las privadas después de comprobar la contraseña con bcrypt.
@@ -148,8 +152,20 @@ def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -
             fila["privada_cifrado"], contrasena
         )
         privada_firma = criptografia.cargar_privada(fila["privada_firma"], contrasena)
-    except (TypeError, ValueError):
+    except ErrorBlueCrypt:
         raise error_generico from None
+
+    # Las cuentas antiguas guardaban PEM con PBKDF2; las pasamos a scrypt + AES-GCM.
+    if criptografia.es_privada_antigua(fila["privada_cifrado"]) or criptografia.es_privada_antigua(fila["privada_firma"]):
+        with conexion:
+            conexion.execute(
+                "UPDATE usuarios SET privada_cifrado = ?, privada_firma = ? WHERE nombre = ?",
+                (
+                    criptografia.proteger_privada(privada_cifrado, contrasena),
+                    criptografia.proteger_privada(privada_firma, contrasena),
+                    nombre,
+                ),
+            )
 
     return {
         "nombre": nombre,

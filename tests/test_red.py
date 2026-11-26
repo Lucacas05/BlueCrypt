@@ -1,8 +1,12 @@
 import socket
+import tempfile
+import time
 import unittest
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
 from bluecrypt import criptografia
+from bluecrypt.nodo import Nodo
 from bluecrypt.errores import ErrorBlueCrypt
 from bluecrypt.red import Canal, enviar_paquete
 
@@ -55,3 +59,36 @@ class PruebasRed(unittest.TestCase):
                                  "firma": "invalida"})
         with self.assertRaises(ErrorBlueCrypt):
             b.recibir()
+
+
+class PruebasHueco(unittest.TestCase):
+    """Una solicitud entrante sin aceptar no debe bloquear el nodo."""
+
+    def setUp(self):
+        temporal = tempfile.TemporaryDirectory()
+        self.addCleanup(temporal.cleanup)
+        self.nodo = Nodo(sesion("ana"), Path(temporal.name) / "b.db", interfaz="127.0.0.1")
+        self.addCleanup(self.nodo.cerrar)
+
+    def ocupar(self):
+        # Un equipo cualquiera abre TCP y se queda callado ocupando el hueco.
+        intruso = socket.create_connection(("127.0.0.1", self.nodo.puerto))
+        self.addCleanup(intruso.close)
+        limite = time.monotonic() + 3
+        while self.nodo._actual is None and time.monotonic() < limite:
+            time.sleep(0.02)
+        self.assertIsNotNone(self.nodo._actual)
+        return self.nodo._actual
+
+    def test_conectar_cancela_la_solicitud_entrante_pendiente(self):
+        ocupada = self.ocupar()
+        self.nodo.conectar("127.0.0.1", 9)
+        self.assertTrue(ocupada.cancelada)
+        self.assertIsNot(self.nodo._actual, ocupada)
+
+    def test_rechazar_bloquea_la_ip_durante_la_sesion(self):
+        ocupada = self.ocupar()
+        self.nodo.responder(ocupada.token, False)
+        self.assertIn("127.0.0.1", self.nodo._bloqueadas)
+        canal = socket.socket()
+        self.assertIsNone(self.nodo._reservar(canal, "127.0.0.1", entrante=True))

@@ -65,6 +65,8 @@ class RedVisual:
             except ValueError as exc:
                 raise ErrorBlueCrypt("El puerto debe ser un número.") from exc
             self.nodo.conectar(args[0], puerto)
+            # Si había una solicitud entrante sin aceptar, el nodo la ha cancelado.
+            self.solicitud = None
             return ["Conectando por IP. Compara las huellas antes de aceptar."]
         aceptar = comando == "/aceptar" and args in ([], ["VERIFICADA"])
         rechazar = comando == "/rechazar" and not args

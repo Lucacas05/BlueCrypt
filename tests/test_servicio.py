@@ -4,7 +4,11 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from bluecrypt import servicio
+from unittest import mock
+
+from cryptography.hazmat.primitives import serialization
+
+from bluecrypt import criptografia, servicio
 from bluecrypt.errores import ErrorBlueCrypt
 
 
@@ -53,12 +57,12 @@ class PruebasRegistro(CasoConBaseTemporal):
         )
         self.assertTrue(
             fila["privada_cifrado"].startswith(
-                b"-----BEGIN ENCRYPTED PRIVATE KEY-----"
+                b"BlueCrypt/privada/v1\x00"
             )
         )
         self.assertTrue(
             fila["privada_firma"].startswith(
-                b"-----BEGIN ENCRYPTED PRIVATE KEY-----"
+                b"BlueCrypt/privada/v1\x00"
             )
         )
         self.assertTrue(
@@ -103,6 +107,45 @@ class PruebasSesion(CasoConBaseTemporal):
         self.assertEqual(str(error_clave.exception), mensaje)
         self.assertEqual(str(error_usuario.exception), mensaje)
         self.assertEqual(str(error_nombre.exception), mensaje)
+
+    def test_usuario_inexistente_tambien_ejecuta_bcrypt(self):
+        with mock.patch.object(
+            criptografia.bcrypt, "checkpw", wraps=criptografia.bcrypt.checkpw
+        ) as checkpw:
+            for nombre in ("nadie", "ana!"):
+                with self.assertRaises(ErrorBlueCrypt):
+                    servicio.iniciar_sesion(self.conexion, nombre, CONTRASENAS["ana"])
+        self.assertEqual(checkpw.call_count, 2)
+
+    def test_privadas_antiguas_en_pem_se_migran_al_iniciar_sesion(self):
+        self.registrar("ana")
+        sesion = self.iniciar("ana")
+        antiguas = [
+            sesion[campo].private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.BestAvailableEncryption(CONTRASENAS["ana"].encode()),
+            )
+            for campo in ("privada_cifrado", "privada_firma")
+        ]
+        with self.conexion:
+            self.conexion.execute(
+                "UPDATE usuarios SET privada_cifrado = ?, privada_firma = ?",
+                antiguas,
+            )
+        self.iniciar("ana")
+        fila = self.conexion.execute("SELECT * FROM usuarios").fetchone()
+        for campo in ("privada_cifrado", "privada_firma"):
+            self.assertTrue(fila[campo].startswith(b"BlueCrypt/privada/v1\x00"))
+        self.assertEqual(self.iniciar("ana")["nombre"], "ana")
+
+    def test_privada_manipulada_no_se_desbloquea(self):
+        self.registrar("ana")
+        fila = self.conexion.execute("SELECT privada_firma FROM usuarios").fetchone()
+        dañada = bytearray(fila[0])
+        dañada[-1] ^= 1
+        with self.assertRaises(ErrorBlueCrypt):
+            criptografia.cargar_privada(bytes(dañada), CONTRASENAS["ana"])
 
     def test_cuenta_persiste_tras_reabrir_la_base(self):
         self.registrar("ana")

@@ -17,12 +17,15 @@ from .red import Canal
 @dataclass
 class _Conversacion:
     socket: socket.socket
+    ip: str | None = None
+    entrante: bool = False
     token: str = field(default_factory=lambda: uuid.uuid4().hex)
     decision: threading.Event = field(default_factory=threading.Event)
     aceptar: bool = False
     lista: bool = False
     canal: Canal | None = None
     pendientes: set = field(default_factory=set)
+    cancelada: bool = False
 
 
 class Nodo:
@@ -34,6 +37,8 @@ class Nodo:
         self.eventos = queue.Queue(maxsize=256)
         self._bloqueo = threading.RLock()
         self._actual = None
+        # IP que hemos rechazado en esta sesión; no pueden volver a ocupar el hueco.
+        self._bloqueadas = set()
         self._cerrado = threading.Event()
         self._hilos = []
         self.servidor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -65,12 +70,13 @@ class Nodo:
             raise ErrorBlueCrypt("Demasiados eventos pendientes; conversación cerrada.") from exc
 
     # Reserva el socket para una conversación, incluida la espera hasta que se acepte.
-    def _reservar(self, canal):
+    def _reservar(self, canal, ip=None, entrante=False):
         with self._bloqueo:
-            if self._actual is not None or self._cerrado.is_set():
+            ocupado = self._actual is not None or self._cerrado.is_set()
+            if ocupado or ip in self._bloqueadas:
                 canal.close()
                 return None
-            actual = _Conversacion(canal)
+            actual = _Conversacion(canal, ip, entrante)
             self._actual = actual
             return actual
 
@@ -78,12 +84,12 @@ class Nodo:
     def _escuchar(self):
         while not self._cerrado.is_set():
             try:
-                canal, _ = self.servidor.accept()
+                canal, origen = self.servidor.accept()
             except socket.timeout:
                 continue
             except OSError:
                 return
-            actual = self._reservar(canal)
+            actual = self._reservar(canal, origen[0], entrante=True)
             if actual is not None:
                 self._lanzar(self._conversar, actual)
 
@@ -97,6 +103,12 @@ class Nodo:
             raise ErrorBlueCrypt("Indica una IPv4 y un puerto entre 1 y 65535.") from exc
         canal = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         canal.settimeout(3)
+        with self._bloqueo:
+            # Una solicitud entrante sin aceptar no puede impedirnos llamar a quien queremos.
+            pendiente = self._actual
+            if pendiente is not None and pendiente.entrante and not pendiente.lista:
+                self._cancelar(pendiente)
+                self._actual = None
         actual = self._reservar(canal)
         if actual is None:
             raise ErrorBlueCrypt("Ya hay una solicitud o conversación. Desconecta primero.")
@@ -110,6 +122,8 @@ class Nodo:
             if actual is None or actual.token != token or actual.lista or actual.decision.is_set():
                 raise ErrorBlueCrypt("La solicitud ya no está disponible.")
             actual.aceptar = bool(aceptar)
+            if not aceptar and actual.entrante:
+                self._bloqueadas.add(actual.ip)
             actual.decision.set()
 
     # Coordina la identificación, la aceptación y la recepción de mensajes y recibos.
@@ -153,7 +167,7 @@ class Nodo:
                             actual.pendientes.remove(contenido)
                         self._evento("entregado", token=actual.token, id=contenido)
         except (OSError, EOFError, ErrorBlueCrypt, sqlite3.Error) as exc:
-            if not self._cerrado.is_set():
+            if not self._cerrado.is_set() and not actual.cancelada:
                 try:
                     self._evento("fin", token=actual.token, motivo=str(exc),
                                  rechazo=isinstance(exc, ErrorBlueCrypt))
@@ -192,18 +206,23 @@ class Nodo:
             self._evento("enviado", token=actual.token, id=sobre["id"], texto=texto, cifrado=sobre["cifrado"])
             return sobre["id"]
 
+    # Corta una conversación o solicitud; si es silenciosa, la interfaz no recibe el fin.
+    @staticmethod
+    def _cancelar(actual, silenciosa=True):
+        actual.cancelada = silenciosa
+        actual.lista = False
+        actual.aceptar = False
+        actual.decision.set()
+        if actual.canal:
+            actual.canal.cerrar()
+        else:
+            actual.socket.close()
+
     # Cancela la solicitud o cierra la conversación que está abierta.
     def desconectar(self):
         with self._bloqueo:
-            actual = self._actual
-            if actual:
-                actual.lista = False
-                actual.aceptar = False
-                actual.decision.set()
-                if actual.canal:
-                    actual.canal.cerrar()
-                else:
-                    actual.socket.close()
+            if self._actual:
+                self._cancelar(self._actual, silenciosa=False)
 
     # Detiene la escucha, espera a los hilos y limpia la copia local de la sesión.
     def cerrar(self):

@@ -134,7 +134,7 @@ La copia local de un envío indica que el emisor guardó el sobre. La confirmaci
 
 Al registrarse, el usuario elige un nombre y una contraseña. Aceptamos nombres de entre 3 y 30 caracteres tras normalizarlos. La contraseña debe ocupar entre 12 y 72 bytes en UTF-8 y se usa tal como se escribe. El límite superior corresponde a bcrypt y se comprueba antes de calcular el hash.
 
-Usamos `bcrypt.hashpw` con una sal nueva por cuenta y un coste de 12. SQLite guarda el resultado que incluye los parámetros y la sal. Durante el inicio de sesión, `bcrypt.checkpw` comprueba la contraseña introducida. Si las credenciales fallan, mostramos «Usuario o contraseña incorrectos». Si son correctas, la contraseña también permite abrir las dos claves privadas para esa sesión. La figura 1 recogerá un ejemplo de acceso con la cuenta de prueba.
+Usamos `bcrypt.hashpw` con una sal nueva por cuenta y un coste de 12. SQLite guarda el resultado que incluye los parámetros y la sal. Durante el inicio de sesión, `bcrypt.checkpw` comprueba la contraseña introducida. Si las credenciales fallan, mostramos «Usuario o contraseña incorrectos». Si el usuario no existe, comparamos la contraseña con un hash bcrypt señuelo de coste 12, de modo que la respuesta tarda lo mismo y el tiempo no revela qué cuentas existen. Si son correctas, la contraseña también permite abrir las dos claves privadas para esa sesión. La figura 1 recogerá un ejemplo de acceso con la cuenta de prueba.
 
 La práctica 1 nos sirvió para distinguir un hash rápido, como SHA-256, de una función pensada para contraseñas. La sal hace que dos contraseñas iguales produzcan resultados distintos y el coste de bcrypt encarece cada intento de comprobación.
 
@@ -146,7 +146,7 @@ Ciframos la clave AES con RSA-2048 y OAEP, con SHA-256 tanto para el hash como p
 
 == Generación y almacenamiento
 
-Cada cuenta tiene dos pares RSA-2048 con exponente público 65537. Un par se dedica al cifrado de claves AES y el otro a la firma. Las privadas se serializan en PKCS#8 cifrado con la contraseña mediante `BestAvailableEncryption` de `cryptography`. Se desbloquean en memoria al iniciar sesión. Las públicas se intercambian al conectar. En macOS y Linux el programa solicita permisos 700 para el directorio nuevo y aplica 600 al archivo SQLite.
+Cada cuenta tiene dos pares RSA-2048 con exponente público 65537. Un par se dedica al cifrado de claves AES y el otro a la firma. Las privadas se serializan en PKCS#8 y se cifran con AES-256-GCM. La clave de ese cifrado se deriva de la contraseña con scrypt (N = 2#super[17], r = 8, p = 1, unos 128 MiB por intento) y una sal aleatoria de 16 bytes. La cabecera y la sal se autentican como AAD. Así, quien robe la base no encuentra un camino más barato que bcrypt para probar contraseñas. Descartamos `BestAvailableEncryption` porque en nuestra versión de `cryptography` usa PBKDF2 con solo 2048 iteraciones. Las cuentas antiguas se vuelven a cifrar al iniciar sesión. Se desbloquean en memoria al iniciar sesión. Las públicas se intercambian al conectar. En macOS y Linux el programa solicita permisos 700 para el directorio nuevo y aplica 600 al archivo SQLite.
 
 #pagebreak()
 = Integridad, firma e identidad del contacto
@@ -169,12 +169,12 @@ Los paquetes de conversación llevan además un identificador de sesión y un n�
 
 == Alcance de la protección
 
-El texto viaja cifrado. La IP, las claves públicas y otros metadatos como los nombres, las fechas o los tamaños siguen siendo observables. La confianza inicial depende de comparar bien las huellas. Si alguien obtiene la privada RSA de cifrado de un participante y los sobres antiguos dirigidos a esa clave, puede recuperar sus claves AES. El diseño protege los mensajes mientras las privadas permanezcan bajo control de sus titulares.
+El texto viaja cifrado. La IP, las claves públicas y otros metadatos como los nombres, las fechas o los tamaños siguen siendo observables. La confianza inicial depende de comparar bien las huellas. Si alguien obtiene la privada RSA de cifrado de un participante y los sobres antiguos dirigidos a esa clave, puede recuperar sus claves AES. No hay secreto hacia adelante, porque el historial se guarda cifrado con esas mismas claves para poder releerlo. El diseño protege los mensajes mientras las privadas permanezcan bajo control de sus titulares. El nodo admite una sola conversación a la vez. Un equipo de la red podría ocupar ese hueco con una solicitud, pero el usuario puede cancelarla llamando con `/ip` a su contacto o rechazarla, y entonces su IP queda bloqueada durante la sesión.
 
 #pagebreak()
 = Pruebas de funcionamiento y seguridad
 
-La suite automatizada ejecuta 23 pruebas. Se comprobó en macOS con Python 3.14.10 y el entorno virtual del proyecto en la revisión indicada en portada. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
+La suite automatizada ejecuta 28 pruebas. Se comprobó en macOS con Python 3.14.10 y el entorno virtual del proyecto en la revisión indicada en portada. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
 
 #table(
   columns: (49mm, 1fr),

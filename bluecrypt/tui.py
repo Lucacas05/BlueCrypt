@@ -473,6 +473,7 @@ class BlueCryptApp(App):
             elif comando:
                 self.avisar("\n".join(salida))
                 if comando == "/ip":
+                    self.token = self.contacto = None
                     self.estado_chat = "Conectando"
                 elif comando == "/desconectar":
                     self.terminar_conversacion()

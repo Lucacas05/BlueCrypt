@@ -24,10 +24,20 @@ from cryptography.exceptions import (
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from .errores import ErrorBlueCrypt
 
 _COSTE_BCRYPT = 12
+# Hash bcrypt de un valor aleatorio descartado. Se compara cuando el usuario no
+# existe para que el login tarde lo mismo y no revele qué cuentas hay.
+HASH_SENUELO = b"$2b$12$CCRDBfvnk/5DZT0ZDubWc.FHAJg/Uo5jvMwaJar9893fj.zfa5a6m"
+# Parámetros de scrypt para la clave que envuelve cada privada (unos 128 MiB).
+_SCRYPT_N = 2**17
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_TAMANO_SAL = 16
+_CABECERA_PRIVADA = b"BlueCrypt/privada/v1\x00"
 _MIN_BYTES_CONTRASENA = 12
 _MAX_BYTES_CONTRASENA = 72
 _TAMANO_RSA = 2048
@@ -96,13 +106,33 @@ def verifica_contrasena(contrasena: str, hash_guardado: bytes) -> bool:
         return False
 
 
-def _proteger_privada(clave: rsa.RSAPrivateKey, contrasena: bytes) -> bytes:
-    # Guardamos la privada en PKCS#8 cifrada con la contraseña de la cuenta.
-    return clave.private_bytes(
-        serialization.Encoding.PEM,
+def _derivar_clave_privada(contrasena: bytes, sal: bytes) -> bytes:
+    # scrypt exige mucha memoria por intento y frena los ataques con GPU.
+    return Scrypt(salt=sal, length=_TAMANO_CLAVE_AES, n=_SCRYPT_N,
+                  r=_SCRYPT_R, p=_SCRYPT_P).derive(contrasena)
+
+
+def proteger_privada(clave: rsa.RSAPrivateKey, contrasena: str) -> bytes:
+    """Cifra la privada PKCS#8 con AES-256-GCM y una clave derivada con scrypt."""
+    datos_contrasena = _validar_contrasena(contrasena)
+    sal = os.urandom(_TAMANO_SAL)
+    nonce = os.urandom(_TAMANO_NONCE)
+    der = clave.private_bytes(
+        serialization.Encoding.DER,
         serialization.PrivateFormat.PKCS8,
-        serialization.BestAvailableEncryption(contrasena),
+        serialization.NoEncryption(),
     )
+    # La cabecera y la sal van como AAD: si alguien las cambia, GCM lo detecta.
+    cabecera = _CABECERA_PRIVADA + sal
+    cifrado = AESGCM(_derivar_clave_privada(datos_contrasena, sal)).encrypt(
+        nonce, der, cabecera
+    )
+    return cabecera + nonce + cifrado
+
+
+def es_privada_antigua(datos: bytes) -> bool:
+    """Indica si la privada sigue en el PEM cifrado de versiones anteriores."""
+    return isinstance(datos, (bytes, bytearray)) and bytes(datos).startswith(b"-----BEGIN")
 
 
 # Pasa la clave pública a PEM para poder guardarla e intercambiarla.
@@ -115,7 +145,7 @@ def serializar_publica(clave: rsa.RSAPublicKey) -> bytes:
 
 def crear_claves(contrasena: str) -> dict[str, bytes]:
     """Crea dos pares RSA-2048 separados para cifrado y para firma."""
-    datos_contrasena = _validar_contrasena(contrasena)
+    _validar_contrasena(contrasena)
     # Un par protege las claves AES. El otro lo usamos para firmar.
     claves = {}
     for uso in ("cifrado", "firma"):
@@ -123,22 +153,31 @@ def crear_claves(contrasena: str) -> dict[str, bytes]:
             public_exponent=_EXPONENTE_RSA,
             key_size=_TAMANO_RSA,
         )
-        claves[f"privada_{uso}"] = _proteger_privada(privada, datos_contrasena)
+        claves[f"privada_{uso}"] = proteger_privada(privada, contrasena)
         claves[f"publica_{uso}"] = serializar_publica(privada.public_key())
     return claves
 
 
-def cargar_privada(pem: bytes, contrasena: str) -> rsa.RSAPrivateKey:
+def cargar_privada(datos: bytes, contrasena: str) -> rsa.RSAPrivateKey:
     """Desbloquea una clave privada RSA-2048 protegida con contraseña."""
-    if not isinstance(pem, (bytes, bytearray)):
+    if not isinstance(datos, (bytes, bytearray)):
         raise ErrorBlueCrypt("La clave privada no es válida.")
+    datos = bytes(datos)
     try:
         datos_contrasena = _bytes_contrasena(contrasena)
-        clave = serialization.load_pem_private_key(
-            bytes(pem),
-            password=datos_contrasena,
-        )
-    except (TypeError, ValueError, UnsupportedAlgorithm) as exc:
+        if es_privada_antigua(datos):
+            # Cuentas creadas antes de usar scrypt; el login las vuelve a cifrar.
+            clave = serialization.load_pem_private_key(datos, password=datos_contrasena)
+        else:
+            inicio_nonce = len(_CABECERA_PRIVADA) + _TAMANO_SAL
+            if not datos.startswith(_CABECERA_PRIVADA) or len(datos) <= inicio_nonce + _TAMANO_NONCE:
+                raise ValueError("Formato de privada desconocido.")
+            cabecera = datos[:inicio_nonce]
+            nonce = datos[inicio_nonce:inicio_nonce + _TAMANO_NONCE]
+            clave_aes = _derivar_clave_privada(datos_contrasena, cabecera[len(_CABECERA_PRIVADA):])
+            der = AESGCM(clave_aes).decrypt(nonce, datos[inicio_nonce + _TAMANO_NONCE:], cabecera)
+            clave = serialization.load_der_private_key(der, password=None)
+    except (TypeError, ValueError, InvalidTag, UnsupportedAlgorithm) as exc:
         raise ErrorBlueCrypt("No se pudo desbloquear la clave privada.") from exc
     if not isinstance(clave, rsa.RSAPrivateKey) or clave.key_size != _TAMANO_RSA:
         raise ErrorBlueCrypt("La clave privada no es RSA de 2048 bits.")
