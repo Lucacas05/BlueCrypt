@@ -1,72 +1,39 @@
-// Completar los datos del grupo antes de exportar el PDF definitivo.
-#let grupo = "82"
-#let id-practicas = "82"
-#let alumno-1 = "Fabian Navarro Fonte"
-#let correo-1 = "100550222@alumnos.uc3m.es"
-#let alumno-2 = "Lucas Sotomayor Barrios"
-#let correo-2 = "100538813@alumnos.uc3m.es"
-#let repo = "https://github.com/Lucacas05/BlueCrypt"
+#import "uc3mreport.typ": conf
+#show: conf.with(
+  degree: "Grado en Ingeniería Informática",
+  subject: "Criptografía y Seguridad Informática",
+  year: (26, 27),
+  project: "Práctica final",
+  title: "BlueCrypt",
+  group: 82,
+  practice-id: 82,
+  authors: (
+    (name: "Fabian", surname: "Navarro Fonte", email: "100550222@alumnos.uc3m.es"),
+    (name: "Lucas", surname: "Sotomayor Barrios", email: "100538813@alumnos.uc3m.es"),
+  ),
+  repo: "https://github.com/Lucacas05/BlueCrypt",
+  toc: true,
+  logo: "escudo-uc3m.png",
+  language: "es",
+)
 #set document(title: "BlueCrypt · Memoria de la práctica final")
-#set text(font: "Times New Roman", size: 11pt, lang: "es")
+
+// Las referencias internas a figuras se subrayan para indicar que se puede hacer clic.
+#show link: it => if type(it.dest) == label { underline(offset: 2pt, stroke: 0.5pt, it) } else { it }
+
+// El enunciado pide Times New Roman también en el código.
 #show raw: set text(font: "Times New Roman", size: 11pt)
-#set par(leading: 0.55em, spacing: 0.7em)
-#set page(paper: "a4", margin: (x: 24mm, top: 22mm, bottom: 21mm))
-#set heading(numbering: "1.")
-#let azul = rgb("#111879")
-#let linea = rgb("#ABB0CD")
-#let suave = rgb("#F3F4FA")
-#show heading: set text(fill: azul, weight: "bold", size: 11pt)
+#show raw.where(block: true): it => block(width: 100%, breakable: true, inset: 8pt,
+  fill: rgb("#f7f8fb"), stroke: 0.4pt + rgb("#d4d8e6"), radius: 3pt, it)
 
-#let captura(archivo, altura: 65mm) = align(
-  center, image("capturas/" + archivo, width: 100%, height: altura, fit: "contain"),
-)
-
-#align(center)[
-  #set text(fill: azul)
-  #v(7mm)
-  #image("escudo-uc3m.png", width: 56mm)
-  #v(8mm)
-  #text(size: 15pt)[_Universidad Carlos III de Madrid_] \
-  #text(size: 14pt)[Criptografía y Seguridad Informática]
-
-  #v(11mm)
-  #text(size: 14pt)[_Práctica final_] \
-  #text(size: 28pt, weight: "bold")[BlueCrypt] \
-  #text(size: 13pt)[Chat cifrado entre dos equipos por IP]
-  #v(3mm)
-  #line(length: 95mm, stroke: 0.65pt + azul)
-
-  #v(14mm)
-  #table(
-    columns: (34mm, 68mm),
-    align: left,
-    stroke: none,
-    inset: (y: 4pt, x: 2pt),
-    [*Grupo*], [#grupo],
-    [*ID de prácticas*], [#id-practicas],
-    [*Integrante 1*], [#alumno-1],
-    [*Correo*], [#correo-1],
-    [*Integrante 2*], [#alumno-2],
-    [*Correo*], [#correo-2],
-  )
-  #v(6mm)
-  #link(repo)
-]
-
-#pagebreak()
-#counter(page).update(1)
-#set page(
-  header: context [
-    #set text(fill: azul)
-    BlueCrypt #h(1fr) Criptografía y Seguridad Informática
-    #line(length: 100%, stroke: 0.55pt + azul)
-  ],
-  footer: context [
-    #set text(fill: azul)
-    #line(length: 100%, stroke: 0.55pt + azul)
-    BlueCrypt #h(1fr) pág. #counter(page).display("1")
-  ],
-)
+// Paleta de tablas de la plantilla.
+#let datatable(columns: (1fr, 1fr), header: true, ..cells) = {
+  set par(justify: false, leading: 0.4em, spacing: 0.5em)
+  table(columns: columns, align: left + horizon, inset: 6pt,
+    stroke: 0.4pt + rgb("#c9cdd8"),
+    fill: (x, y) => if header and y == 0 { rgb("#eef0f7") }, ..cells)
+}
+#let captura(archivo, altura: 65mm) = image("capturas/" + archivo, width: 100%, height: altura, fit: "contain")
 
 = Propósito y estructura
 
@@ -74,12 +41,8 @@ Hemos desarrollado BlueCrypt para que dos personas puedan intercambiar mensajes 
 
 El flujo normal es registrar una cuenta, iniciar sesión, conectar por IP, comparar las huellas de los contactos y aceptar la conversación en los dos equipos. A partir de ahí, la interfaz permite enviar mensajes y consultar el historial.
 
-#table(
+#datatable(
   columns: (55mm, 1fr),
-  align: left + horizon,
-  fill: (x, y) => if y == 0 { suave },
-  stroke: (x: none, y: 0.45pt + linea),
-  inset: 7pt,
   table.header([*Módulo*], [*Responsabilidad*]),
   [`tui.py` y `tui_red.py`], [Interfaz de terminal, comandos y presentación de los avisos y mensajes.],
   [`servicio.py`], [Registro, inicio de sesión y acceso a la base de datos local.],
@@ -96,7 +59,6 @@ El flujo normal es registrar una cuenta, iniciar sesión, conectar por IP, compa
 
 La copia local de un envío indica que el emisor guardó el sobre. Cuando llega el recibo firmado del otro equipo, el estado del envío cambia de «◷ Pendiente» a «✓ Entregado» debajo del mismo mensaje.
 
-#pagebreak()
 = Autenticación, cifrado y gestión de claves
 
 == Autenticación de usuarios
@@ -115,7 +77,6 @@ Ciframos la clave AES con RSA-2048 y OAEP, con SHA-256 tanto para el hash como p
 
 Cada cuenta tiene dos pares RSA-2048 con exponente público 65537. Un par se dedica al cifrado de claves AES y el otro a la firma. Las privadas se serializan en `PKCS#8` y se cifran con AES-256-GCM. La clave de ese cifrado se deriva de la contraseña con scrypt (N = 2#super[17], r = 8, p = 1, unos 128 MiB por intento) y una sal aleatoria de 16 bytes. La cabecera y la sal se autentican como AAD. El coste de memoria de scrypt encarece cada intento de adivinar la contraseña a partir de una privada cifrada. Tras autenticarse, el usuario desbloquea ambas privadas en memoria. Las públicas se intercambian al conectar. En macOS y Linux el programa solicita permisos 700 para el directorio nuevo y aplica 600 al archivo SQLite.
 
-#pagebreak()
 = Integridad, firma e identidad del contacto
 
 == Qué verifica GCM
@@ -136,17 +97,12 @@ Los paquetes de conversación llevan además un identificador de sesión y un n�
 
 El texto viaja cifrado. La IP, las claves públicas y otros metadatos como los nombres, las fechas o los tamaños siguen siendo observables. La confianza inicial depende de comparar bien las huellas. Si alguien obtiene la privada RSA de cifrado de un participante y los sobres antiguos dirigidos a esa clave, puede recuperar sus claves AES. No hay secreto hacia adelante, porque el historial se guarda cifrado con esas mismas claves para poder releerlo. El diseño protege los mensajes mientras las privadas permanezcan bajo control de sus titulares. El nodo admite una sola conversación a la vez. Un equipo de la red podría ocupar ese hueco con una solicitud, pero el usuario puede cancelarla llamando con `/ip` a su contacto o rechazarla, y entonces su IP queda bloqueada durante la sesión.
 
-#pagebreak()
 = Pruebas de funcionamiento y seguridad
 
 Hay 26 pruebas. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
 
-#table(
+#datatable(
   columns: (49mm, 1fr),
-  align: left + horizon,
-  fill: (x, y) => if y == 0 { suave },
-  stroke: (x: none, y: 0.45pt + linea),
-  inset: 7pt,
   table.header([*Caso de prueba*], [*Resultado comprobado*]),
   [Registro y acceso correctos], [La cuenta se guarda y vuelve a estar disponible al reabrir SQLite.],
   [Contraseña incorrecta], [El acceso se deniega y la contraseña incorrecta tampoco abre la clave privada.],
@@ -165,7 +121,6 @@ Hay 26 pruebas. Las pruebas crean cuentas y bases temporales. La prueba de conve
 
 La prueba entre dos equipos físicos está documentada en las #link(<fig-acceso>)[figuras 1], #link(<fig-huellas>)[2], #link(<fig-chat>)[3] y #link(<fig-historial>)[4]. Tras la demostración se mejoró la indicación de la IPv4 local y el estado del recibo. La prueba de interfaz verifica que un recibo cambia el estado de su envío y conserva el de los demás.
 
-#pagebreak()
 = Instalación y reproducción
 
 En una copia del repositorio, abrimos una terminal en la carpeta que contiene `README.md` y `requirements.txt`. El proyecto requiere Python 3.12 o posterior. Las dependencias criptográficas son `bcrypt==5.0.0` y `cryptography==48.0.1`. La interfaz usa `textual==8.2.8`. El archivo `requirements.txt` fija también las versiones de las dependencias indirectas.
@@ -208,18 +163,20 @@ Para ver solo el rechazo de la firma modificada, ejecutamos:
 El resultado `ok` en esa prueba indica que se produjo el rechazo esperado. En Windows se sustituye el ejecutable por `.\.venv\Scripts\python.exe`.
 
 #pagebreak()
+
 #heading(numbering: none)[Anexo A. Demostración entre dos equipos]
 
-#captura("01-acceso.png") <fig-acceso>
-*Figura 1.* Sesión iniciada en Windows con la cuenta de prueba `lucia_windows`. BlueCrypt escucha en el puerto TCP 43124.
+#figure(
+  captura("01-acceso.png"),
+  caption: [Sesión iniciada en Windows con la cuenta de prueba `lucia_windows`. BlueCrypt escucha en el puerto TCP 43124.],
+) <fig-acceso>
 
 #v(5mm)
 *Datos de la prueba entre equipos*
 
-#table(
+#datatable(
   columns: (52mm, 1fr),
-  stroke: (x: none, y: 0.45pt + linea),
-  inset: 7pt,
+  header: false,
   [Fecha], [27 de noviembre de 2026],
   [Equipo 1], [macOS 27.0.1, Python 3.14.10, terminal Warp],
   [Equipo 2], [Windows, Python 3.14.10, Windows Terminal],
@@ -227,33 +184,41 @@ El resultado `ok` en esa prueba indica que se produjo el rechazo esperado. En Wi
 )
 
 #pagebreak()
-#heading(numbering: none)[Anexo A. Verificación de las huellas]
+#heading(numbering: none, outlined: false)[Anexo A. Verificación de las huellas]
 
-*macOS · Warp*
-#captura("02-huellas-mac.png", altura: 78mm) <fig-huellas>
-
-*Windows · Windows Terminal*
-#captura("02-huellas-windows.png", altura: 78mm)
-
-*Figura 2.* Cada equipo muestra su propia huella y la del contacto antes de aceptar. La huella de `ana_mac` coincide en ambos lados, al igual que la de `lucia_windows`.
-
-#pagebreak()
-#heading(numbering: none)[Anexo A. Mensajes y recibos]
-
-*macOS · Warp*
-#captura("03-chat-mac.png", altura: 78mm) <fig-chat>
-
-*Windows · Windows Terminal*
-#captura("03-chat-windows.png", altura: 78mm)
-
-*Figura 3.* Windows recibe «Prueba 1» y el Mac recibe «Prueba 2». Cada receptor muestra que la firma RSA-PSS y la etiqueta GCM son válidas. Ambos emisores reciben la confirmación correspondiente a su envío.
+#figure(
+  {
+    align(left)[*macOS · Warp*]
+    captura("02-huellas-mac.png", altura: 78mm)
+    align(left)[*Windows · Windows Terminal*]
+    captura("02-huellas-windows.png", altura: 78mm)
+  },
+  caption: [Cada equipo muestra su propia huella y la del contacto antes de aceptar. La huella de `ana_mac` coincide en ambos lados, al igual que la de `lucia_windows`.],
+) <fig-huellas>
 
 #pagebreak()
-#heading(numbering: none)[Anexo A. Historial y prueba de firma]
+#heading(numbering: none, outlined: false)[Anexo A. Mensajes y recibos]
 
-#captura("04-historial.png") <fig-historial>
-*Figura 4.* Tras cerrar la conversación, `/historial` recupera y verifica los dos mensajes guardados en el Mac.
+#figure(
+  {
+    align(left)[*macOS · Warp*]
+    captura("03-chat-mac.png", altura: 78mm)
+    align(left)[*Windows · Windows Terminal*]
+    captura("03-chat-windows.png", altura: 78mm)
+  },
+  caption: [Windows recibe «Prueba 1» y el Mac recibe «Prueba 2». Cada receptor muestra que la firma RSA-PSS y la etiqueta GCM son válidas. Ambos emisores reciben la confirmación correspondiente a su envío.],
+) <fig-chat>
+
+#pagebreak()
+#heading(numbering: none, outlined: false)[Anexo A. Historial y prueba de firma]
+
+#figure(
+  captura("04-historial.png"),
+  caption: [Tras cerrar la conversación, `/historial` recupera y verifica los dos mensajes guardados en el Mac.],
+) <fig-historial>
 
 #v(7mm)
-#captura("05-firma.png", altura: 52mm) <fig-firma>
-*Figura 5.* La prueba en macOS modifica la firma de un sobre. El resultado «OK» indica que la comprobación de la firma y el intento de abrir el sobre produjeron el rechazo esperado.
+#figure(
+  captura("05-firma.png", altura: 52mm),
+  caption: [La prueba en macOS modifica la firma de un sobre. El resultado «OK» indica que la comprobación de la firma y el intento de abrir el sobre produjeron el rechazo esperado.],
+) <fig-firma>
