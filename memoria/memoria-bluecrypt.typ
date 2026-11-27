@@ -1,5 +1,4 @@
-// Completar los valores de portada. Para cada captura, sustituir none por
-// una ruta relativa entre comillas, por ejemplo "capturas/01-acceso.png".
+// Completar los datos del grupo antes de exportar el PDF definitivo.
 #let grupo = "________________________________"
 #let id-practicas = "________________________________"
 #let alumno-1 = "________________________________"
@@ -7,14 +6,6 @@
 #let alumno-2 = "________________________________"
 #let correo-2 = "________________________________"
 #let repo = "https://github.com/Lucacas05/BlueCrypt"
-#let evidencia = (
-  "capturas/01-acceso.png", // 1. Registro o acceso
-  none, // 2. Comparación de huellas
-  none, // 3. Mensaje y confirmación
-  none, // 4. Historial
-  "capturas/05-firma.png", // 5. Rechazo de firma
-)
-
 #set document(title: "BlueCrypt · Memoria de la práctica final")
 #set text(font: "Times New Roman", size: 11pt, lang: "es")
 #show raw: set text(font: "Times New Roman", size: 11pt)
@@ -26,26 +17,9 @@
 #let suave = rgb("#F3F4FA")
 #show heading: set text(fill: azul, weight: "bold", size: 11pt)
 
-#let captura(n, titulo, indicaciones) = {
-  let archivo = evidencia.at(n - 1)
-  block(width: 100%, breakable: false, below: 11pt)[
-    #if archivo == none {
-      block(
-        width: 100%, height: 53mm, inset: 12pt, fill: suave,
-        stroke: 0.6pt + linea, radius: 3pt,
-      )[
-        #align(center + horizon)[
-          *Captura pendiente* \
-          #indicaciones
-        ]
-      ]
-    } else {
-      align(center, image(archivo, width: 100%, height: 53mm, fit: "contain"))
-    }
-    #v(3pt)
-    *Figura #n.* #titulo
-  ]
-}
+#let captura(archivo, altura: 65mm) = align(
+  center, image("capturas/" + archivo, width: 100%, height: altura, fit: "contain"),
+)
 
 #align(center)[
   #set text(fill: azul)
@@ -120,7 +94,7 @@ El flujo normal es registrar una cuenta, iniciar sesión, conectar por IP, compa
 + El nodo conserva el sobre en el historial local y lo envía dentro de un paquete firmado de la sesión TCP.
 + El receptor comprueba el paquete, la identidad esperada, la firma del sobre y la etiqueta de GCM. Si todo es válido, guarda el sobre, muestra el mensaje y devuelve un recibo firmado.
 
-La copia local de un envío indica que el emisor guardó el sobre. La confirmación visible se produce al recibir el recibo firmado del otro equipo.
+La copia local de un envío indica que el emisor guardó el sobre. Cuando llega el recibo firmado del otro equipo, el estado del envío cambia de «◷ Pendiente» a «✓ Entregado» debajo del mismo mensaje.
 
 #pagebreak()
 = Autenticación, cifrado y gestión de claves
@@ -148,7 +122,7 @@ Cada cuenta tiene dos pares RSA-2048 con exponente público 65537. Un par se ded
 
 == Qué verifica GCM
 
-AES-GCM comprueba la integridad del texto cifrado mediante su etiqueta. También autentica la versión del formato, el identificador, la fecha, el emisor y el receptor como datos asociados (AAD). Los AAD pueden leerse, pero no se pueden cambiar sin que falle la verificación. Si se altera el cifrado o la etiqueta, se rechaza el mensaje antes de mostrarlo o incorporarlo al historial. Bajo cada mensaje, el chat muestra una línea de depuración con el resultado de la verificación, los algoritmos y sus parámetros (AES-256-GCM, RSA-OAEP-2048 y RSA-PSS-2048 con SHA-256) y el inicio del texto cifrado. Nunca muestra claves ni contraseñas.
+AES-GCM comprueba la integridad del texto cifrado mediante su etiqueta. También autentica la versión del formato, el identificador, la fecha, el emisor y el receptor como datos asociados (AAD). Los AAD pueden leerse, pero no se pueden cambiar sin que falle la verificación. Si se altera el cifrado o la etiqueta, se rechaza el mensaje antes de mostrarlo o incorporarlo al historial. El chat muestra «✓ Verificado» cuando pasan la firma y la etiqueta GCM. Con `--depuracion`, cada mensaje incluye los algoritmos y sus parámetros (AES-256-GCM, RSA-OAEP-2048 y RSA-PSS-2048 con SHA-256) y el inicio del texto cifrado.
 
 En la práctica 2 observamos que cifrar por sí solo, como sucedía en el ejemplo con CBC, no garantiza la integridad. AES-GCM ya proporciona cifrado autenticado, por lo que usamos su etiqueta para cubrir ese requisito. La firma tiene una función adicional, comprobar el origen con la clave pública del emisor.
 
@@ -169,7 +143,7 @@ El texto viaja cifrado. La IP, las claves públicas y otros metadatos como los n
 #pagebreak()
 = Pruebas de funcionamiento y seguridad
 
-Las 25 pruebas de la versión actual pasaron en Linux con Python 3.12.14 (28,806 s). También comprobamos la instalación de las dependencias y la ejecución de `python -m bluecrypt --help` en un entorno limpio con Python 3.12. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
+Las 26 pruebas de la versión final pasaron en macOS con Python 3.14.10 (69,442 s). Las 25 pruebas de la revisión usada en la demostración pasaron en Linux con Python 3.12.14 (28,806 s). También comprobamos la instalación de las dependencias y la ejecución de `python -m bluecrypt --help` en un entorno limpio con Python 3.12. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
 
 #table(
   columns: (49mm, 1fr),
@@ -193,7 +167,7 @@ Las 25 pruebas de la versión actual pasaron en Linux con Python 3.12.14 (28,806
 + *Cifrado o etiqueta manipulados.* La verificación de GCM falla y el receptor no obtiene el texto. La prueba aísla esta comprobación al volver a firmar el sobre en un entorno de prueba.
 + *Repetición de un envío.* Los valores de sesión y secuencia impiden aceptar un paquete repetido; al guardar un mensaje, el identificador único evita que el mismo sobre se registre dos veces para la misma cuenta.
 
-El procedimiento para repetir la prueba entre equipos físicos se detalla en el apartado 5.
+La prueba entre dos equipos físicos está documentada en las figuras 1 a 4. Tras la demostración se mejoró la indicación de la IPv4 local y el estado del recibo. La prueba de interfaz verifica que un recibo cambia el estado de su envío y conserva el de los demás.
 
 #pagebreak()
 = Instalación y reproducción
@@ -219,7 +193,7 @@ py -3.12 -m venv .venv
 == Guion de la demostración
 
 + Abrir BlueCrypt en dos equipos de la misma red local, registrar cuentas de prueba con nombres distintos e iniciar sesión.
-+ Desde un equipo, usar `/ip DIRECCIÓN PUERTO` con la IPv4 local y el puerto que muestra el otro.
++ En uno de los equipos, copiar el comando que aparece en «Para conectar contigo» y ejecutarlo en el otro. Si hay varias redes activas, comprobar que la IPv4 corresponde a la red compartida.
 + Comparar las huellas en los dos equipos y escribir `/aceptar VERIFICADA` en ambos.
 + Enviar un mensaje en cada sentido. Comprobar el aviso de verificación y el recibo en el emisor. Desconectar con `/desconectar` y consultar `/historial`.
 
@@ -242,26 +216,54 @@ El resultado `ok` en esa prueba indica que se produjo el rechazo esperado. En Wi
 Guiones de *Práctica 1. Funciones hash* y *Práctica 2. Cifrado*. Apuntes M3 de cifrado por bloques y modos, M4 de integridad y autenticación simétrica, M5 de cifrado asimétrico y M6 de distribución de claves.
 
 #pagebreak()
-#heading(numbering: none)[Anexo A. Capturas de la demostración]
-Las figuras 1 y 5 proceden de ejecuciones locales en macOS.
+#heading(numbering: none)[Anexo A. Demostración entre dos equipos]
 
-#captura(1, [Sesión de ana_mac tras el registro y el inicio de sesión. Vista de la interfaz exportada durante la prueba local.], [Añadir la pantalla de acceso correcto y, si cabe, un intento rechazado.])
-#captura(2, [Comparación de huellas durante la primera conexión.], [Añadir las dos terminales con las huellas cruzadas antes de aceptar.])
-#captura(3, [Mensaje recibido y confirmación de recepción.], [Mostrar el mensaje de prueba, el aviso de verificación y el recibo firmado en el emisor.])
+#captura("01-acceso.png")
+*Figura 1.* Sesión iniciada en Windows con la cuenta de prueba `lucia_windows`. BlueCrypt escucha en el puerto TCP 43124.
 
-#pagebreak()
-#heading(numbering: none)[Anexo A. Capturas de la demostración (continuación)]
-#captura(4, [Recuperación del historial cifrado desde la aplicación.], [Añadir la salida de /historial tras desconectar o volver a conectar.])
-#captura(5, [Salida de unittest en macOS. El resultado «OK» confirma que verificar la firma modificada y abrir el sobre provocaron el rechazo esperado.], [Añadir la salida de unittest con el nombre de la prueba y el resultado.])
-
+#v(5mm)
 *Datos de la prueba entre equipos*
 
 #table(
   columns: (52mm, 1fr),
   stroke: (x: none, y: 0.45pt + linea),
   inset: 7pt,
-  [Fecha], [#"_________________________________________"],
-  [Equipo 1 · sistema y Python], [#"_________________________________________"],
-  [Equipo 2 · sistema y Python], [#"_________________________________________"],
-  [Resultado u observaciones], [#"_________________________________________"],
+  [Fecha], [27 de noviembre de 2026],
+  [Equipo 1], [macOS 27.0.1, Python 3.14.10, terminal Warp],
+  [Equipo 2], [Windows, Python 3.14.10, Windows Terminal],
+  [Resultado], [Se compararon ambas huellas y se intercambiaron dos mensajes por la red local. Ambos receptores verificaron la firma y GCM. Tras desconectar, el Mac recuperó los dos mensajes con `/historial`.],
 )
+
+La demostración se realizó con la revisión `7c4ef69`. Las capturas conservan la interfaz de esa revisión, que mostraba la confirmación en una línea aparte.
+
+#pagebreak()
+#heading(numbering: none)[Anexo A. Verificación de las huellas]
+
+*macOS · Warp*
+#captura("02-huellas-mac.png", altura: 78mm)
+
+*Windows · Windows Terminal*
+#captura("02-huellas-windows.png", altura: 78mm)
+
+*Figura 2.* Cada equipo muestra su propia huella y la del contacto antes de aceptar. La huella de `ana_mac` coincide en ambos lados, al igual que la de `lucia_windows`.
+
+#pagebreak()
+#heading(numbering: none)[Anexo A. Mensajes y recibos]
+
+*macOS · Warp*
+#captura("03-chat-mac.png", altura: 78mm)
+
+*Windows · Windows Terminal*
+#captura("03-chat-windows.png", altura: 78mm)
+
+*Figura 3.* Windows recibe «Prueba 1» y el Mac recibe «Prueba 2». Cada receptor muestra que la firma RSA-PSS y la etiqueta GCM son válidas. Ambos emisores reciben la confirmación correspondiente a su envío.
+
+#pagebreak()
+#heading(numbering: none)[Anexo A. Historial y prueba de firma]
+
+#captura("04-historial.png")
+*Figura 4.* Tras cerrar la conversación, `/historial` recupera y verifica los dos mensajes guardados en el Mac.
+
+#v(7mm)
+#captura("05-firma.png", altura: 52mm)
+*Figura 5.* La prueba en macOS modifica la firma de un sobre. El resultado «OK» indica que la comprobación de la firma y el intento de abrir el sobre produjeron el rechazo esperado.
