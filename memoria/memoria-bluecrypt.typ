@@ -1,10 +1,10 @@
 // Completar los datos del grupo antes de exportar el PDF definitivo.
-#let grupo = "________________________________"
-#let id-practicas = "________________________________"
-#let alumno-1 = "________________________________"
-#let correo-1 = "________________________________"
-#let alumno-2 = "________________________________"
-#let correo-2 = "________________________________"
+#let grupo = "82"
+#let id-practicas = "82"
+#let alumno-1 = "Fabian Navarro Fonte"
+#let correo-1 = "100550222@alumnos.uc3m.es"
+#let alumno-2 = "Lucas Sotomayor Barrios"
+#let correo-2 = "100538813@alumnos.uc3m.es"
 #let repo = "https://github.com/Lucacas05/BlueCrypt"
 #set document(title: "BlueCrypt · Memoria de la práctica final")
 #set text(font: "Times New Roman", size: 11pt, lang: "es")
@@ -103,9 +103,7 @@ La copia local de un envío indica que el emisor guardó el sobre. Cuando llega 
 
 Al registrarse, el usuario elige un nombre y una contraseña. Aceptamos nombres de entre 3 y 30 caracteres tras normalizarlos. La contraseña debe ocupar entre 12 y 72 bytes en UTF-8 y se usa tal como se escribe. El límite superior corresponde a bcrypt y se comprueba antes de calcular el hash.
 
-Usamos `bcrypt.hashpw` con una sal nueva por cuenta y un coste de 12. SQLite guarda el resultado que incluye los parámetros y la sal. Durante el inicio de sesión, `bcrypt.checkpw` comprueba la contraseña introducida. Si las credenciales fallan, mostramos «Usuario o contraseña incorrectos». Si el nombre es válido pero el usuario no existe, comparamos la contraseña con un hash bcrypt señuelo de coste 12, para reducir las diferencias de tiempo entre intentos fallidos. Un nombre con formato inválido se rechaza sin calcular bcrypt, porque ninguna cuenta puede llamarse así. Cuando las credenciales son correctas, la contraseña también permite abrir las dos claves privadas para esa sesión. La figura 1 muestra la sesión de la cuenta de prueba después de autenticarse.
-
-La práctica 1 nos sirvió para distinguir un hash rápido, como SHA-256, de una función pensada para contraseñas. La sal hace que dos contraseñas iguales produzcan resultados distintos y el coste de bcrypt encarece cada intento de comprobación.
+Usamos `bcrypt.hashpw` con una sal nueva por cuenta y un coste de 12. SQLite guarda el resultado que incluye los parámetros y la sal. Durante el inicio de sesión, `bcrypt.checkpw` comprueba la contraseña introducida. Si las credenciales fallan, mostramos «Usuario o contraseña incorrectos». Si el nombre es válido pero el usuario no existe, comparamos la contraseña con un hash bcrypt señuelo de coste 12, para reducir las diferencias de tiempo entre intentos fallidos. Un nombre con formato inválido se rechaza sin calcular bcrypt, porque ninguna cuenta puede llamarse así. Cuando las credenciales son correctas, la contraseña también permite abrir las dos claves privadas para esa sesión. La #link(<fig-acceso>)[figura 1] muestra la sesión de la cuenta de prueba después de autenticarse.
 
 == Cifrado híbrido
 
@@ -124,11 +122,9 @@ Cada cuenta tiene dos pares RSA-2048 con exponente público 65537. Un par se ded
 
 AES-GCM comprueba la integridad del texto cifrado mediante su etiqueta. También autentica la versión del formato, el identificador, la fecha, el emisor y el receptor como datos asociados (AAD). Los AAD pueden leerse, pero no se pueden cambiar sin que falle la verificación. Si se altera el cifrado o la etiqueta, se rechaza el mensaje antes de mostrarlo o incorporarlo al historial. El chat muestra «✓ Verificado» cuando pasan la firma y la etiqueta GCM. Con `--depuracion`, cada mensaje incluye los algoritmos y sus parámetros (AES-256-GCM, RSA-OAEP-2048 y RSA-PSS-2048 con SHA-256) y el inicio del texto cifrado.
 
-En la práctica 2 observamos que cifrar por sí solo, como sucedía en el ejemplo con CBC, no garantiza la integridad. AES-GCM ya proporciona cifrado autenticado, por lo que usamos su etiqueta para cubrir ese requisito. La firma tiene una función adicional, comprobar el origen con la clave pública del emisor.
-
 == Qué garantiza la firma
 
-Firmamos todos los campos del sobre, salvo el campo de la propia firma, con RSA-PSS y SHA-256. PSS usa MGF1 con SHA-256 y una sal de 32 bytes. Ordenamos el JSON antes de firmar para que emisor y receptor trabajen con los mismos bytes. Al recibir, se comprueba la firma con la clave pública de firma del contacto antes de abrir la clave AES y comprobar GCM. Una firma inválida detiene el procesamiento. La figura 5 recoge la salida de la prueba de rechazo.
+Firmamos todos los campos del sobre, salvo el campo de la propia firma, con RSA-PSS y SHA-256. PSS usa MGF1 con SHA-256 y una sal de 32 bytes. Ordenamos el JSON antes de firmar para que emisor y receptor trabajen con los mismos bytes. Al recibir, se comprueba la firma con la clave pública de firma del contacto antes de abrir la clave AES y comprobar GCM. Una firma inválida detiene el procesamiento. La #link(<fig-firma>)[figura 5] recoge la salida de la prueba de rechazo.
 
 == Cómo sabemos con quién hablamos
 
@@ -143,7 +139,7 @@ El texto viaja cifrado. La IP, las claves públicas y otros metadatos como los n
 #pagebreak()
 = Pruebas de funcionamiento y seguridad
 
-Las 26 pruebas de la versión final pasaron en macOS con Python 3.14.10 (69,442 s). Las 25 pruebas de la revisión usada en la demostración pasaron en Linux con Python 3.12.14 (28,806 s). También comprobamos la instalación de las dependencias y la ejecución de `python -m bluecrypt --help` en un entorno limpio con Python 3.12. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
+Hay 26 pruebas. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
 
 #table(
   columns: (49mm, 1fr),
@@ -167,7 +163,7 @@ Las 26 pruebas de la versión final pasaron en macOS con Python 3.14.10 (69,442 
 + *Cifrado o etiqueta manipulados.* La verificación de GCM falla y el receptor no obtiene el texto. La prueba aísla esta comprobación al volver a firmar el sobre en un entorno de prueba.
 + *Repetición de un envío.* Los valores de sesión y secuencia impiden aceptar un paquete repetido; al guardar un mensaje, el identificador único evita que el mismo sobre se registre dos veces para la misma cuenta.
 
-La prueba entre dos equipos físicos está documentada en las figuras 1 a 4. Tras la demostración se mejoró la indicación de la IPv4 local y el estado del recibo. La prueba de interfaz verifica que un recibo cambia el estado de su envío y conserva el de los demás.
+La prueba entre dos equipos físicos está documentada en las #link(<fig-acceso>)[figuras 1], #link(<fig-huellas>)[2], #link(<fig-chat>)[3] y #link(<fig-historial>)[4]. Tras la demostración se mejoró la indicación de la IPv4 local y el estado del recibo. La prueba de interfaz verifica que un recibo cambia el estado de su envío y conserva el de los demás.
 
 #pagebreak()
 = Instalación y reproducción
@@ -211,14 +207,10 @@ Para ver solo el rechazo de la firma modificada, ejecutamos:
 
 El resultado `ok` en esa prueba indica que se produjo el rechazo esperado. En Windows se sustituye el ejecutable por `.\.venv\Scripts\python.exe`.
 
-== Material de la asignatura consultado
-
-Guiones de *Práctica 1. Funciones hash* y *Práctica 2. Cifrado*. Apuntes M3 de cifrado por bloques y modos, M4 de integridad y autenticación simétrica, M5 de cifrado asimétrico y M6 de distribución de claves.
-
 #pagebreak()
 #heading(numbering: none)[Anexo A. Demostración entre dos equipos]
 
-#captura("01-acceso.png")
+#captura("01-acceso.png") <fig-acceso>
 *Figura 1.* Sesión iniciada en Windows con la cuenta de prueba `lucia_windows`. BlueCrypt escucha en el puerto TCP 43124.
 
 #v(5mm)
@@ -234,13 +226,11 @@ Guiones de *Práctica 1. Funciones hash* y *Práctica 2. Cifrado*. Apuntes M3 de
   [Resultado], [Se compararon ambas huellas y se intercambiaron dos mensajes por la red local. Ambos receptores verificaron la firma y GCM. Tras desconectar, el Mac recuperó los dos mensajes con `/historial`.],
 )
 
-La demostración se realizó con la revisión `7c4ef69`. Las capturas conservan la interfaz de esa revisión, que mostraba la confirmación en una línea aparte.
-
 #pagebreak()
 #heading(numbering: none)[Anexo A. Verificación de las huellas]
 
 *macOS · Warp*
-#captura("02-huellas-mac.png", altura: 78mm)
+#captura("02-huellas-mac.png", altura: 78mm) <fig-huellas>
 
 *Windows · Windows Terminal*
 #captura("02-huellas-windows.png", altura: 78mm)
@@ -251,7 +241,7 @@ La demostración se realizó con la revisión `7c4ef69`. Las capturas conservan 
 #heading(numbering: none)[Anexo A. Mensajes y recibos]
 
 *macOS · Warp*
-#captura("03-chat-mac.png", altura: 78mm)
+#captura("03-chat-mac.png", altura: 78mm) <fig-chat>
 
 *Windows · Windows Terminal*
 #captura("03-chat-windows.png", altura: 78mm)
@@ -261,9 +251,9 @@ La demostración se realizó con la revisión `7c4ef69`. Las capturas conservan 
 #pagebreak()
 #heading(numbering: none)[Anexo A. Historial y prueba de firma]
 
-#captura("04-historial.png")
+#captura("04-historial.png") <fig-historial>
 *Figura 4.* Tras cerrar la conversación, `/historial` recupera y verifica los dos mensajes guardados en el Mac.
 
 #v(7mm)
-#captura("05-firma.png", altura: 52mm)
+#captura("05-firma.png", altura: 52mm) <fig-firma>
 *Figura 5.* La prueba en macOS modifica la firma de un sobre. El resultado «OK» indica que la comprobación de la firma y el intento de abrir el sobre produjeron el rechazo esperado.
