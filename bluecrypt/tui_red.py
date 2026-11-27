@@ -1,10 +1,33 @@
 """Comandos y eventos del chat visual. SQLite se usa en un solo hilo de trabajo."""
 
+from ipaddress import IPv4Address
 import queue
+import socket
 
 from . import contactos, servicio
 from .errores import ErrorBlueCrypt
 from .nodo import Nodo
+
+
+def _ipv4_local(interfaz):
+    if interfaz != "0.0.0.0":
+        return interfaz
+
+    try:
+        # UDP selecciona la ruta y la IP de origen sin enviar ningún paquete.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as ruta:
+            ruta.connect(("192.0.2.1", 9))
+            return ruta.getsockname()[0]
+    except OSError:
+        try:
+            direcciones = socket.gethostbyname_ex(socket.gethostname())[2]
+        except OSError:
+            return None
+        for direccion in direcciones:
+            ip = IPv4Address(direccion)
+            if not ip.is_loopback and not ip.is_unspecified:
+                return direccion
+        return None
 
 
 class RedVisual:
@@ -20,9 +43,10 @@ class RedVisual:
             raise
 
     def inicio(self):
+        interfaz = self.nodo.servidor.getsockname()[0]
         return {
             "puerto": self.nodo.puerto,
-            "interfaz": self.nodo.servidor.getsockname()[0],
+            "ipv4": _ipv4_local(interfaz),
             "huella": contactos.huella(self.nodo.identidad),
         }
 

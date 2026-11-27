@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from functools import partial
@@ -91,10 +92,11 @@ class BlueCryptApp(App):
     ]
     INLINE_PADDING = 1
 
-    def __init__(self, datos: Path | None = None, *, puerto=0, interfaz=None):
+    def __init__(self, datos: Path | None = None, *, puerto=0, interfaz=None, depuracion=False):
         super().__init__()
         self.ruta_base = (datos or Path(__file__).resolve().parent.parent / "datos") / "bluecrypt.db"
         self.opciones_red = dict(puerto=puerto, interfaz=interfaz)
+        self.depuracion = depuracion
         self.sesion = None
         self.red = None
         self.ejecutor = None
@@ -103,6 +105,7 @@ class BlueCryptApp(App):
         self.contacto = None
         self.estado_chat = "Desconectado"
         self.ids_mensajes = set()
+        self.lineas_chat = deque(maxlen=1000)
         self.procesando_red = False
         self.modo = "login"
         self.ocupada = False
@@ -316,8 +319,7 @@ class BlueCryptApp(App):
             self.token = self.contacto = None
             self.estado_chat = "Desconectado"
             self.info_red = {}
-            self.ids_mensajes.clear()
-            self.query_one("#chat", RichLog).clear()
+            self.limpiar_chat()
             self.query_one("#linea", Input).value = ""
         finally:
             self.ocupada = False
@@ -426,11 +428,13 @@ class BlueCryptApp(App):
             if self.sesion is None:
                 self.avisar("Cuenta creada. Ya puedes iniciar sesión.")
             else:
-                direccion = self.info_red["interfaz"]
-                escucha = "todas las interfaces" if direccion == "0.0.0.0" else direccion
-                self.query_one("#direcciones", Static).update(texto_seguro(
-                    f"📶 Escucha: {escucha} | TCP {self.info_red['puerto']} | Conectar: /ip IP PUERTO"
-                ))
+                direccion = self.info_red["ipv4"]
+                puerto = self.info_red["puerto"]
+                comando = (
+                    f"Para conectar contigo: /ip {direccion} {puerto}" if direccion
+                    else f"TCP {puerto} | Consulta tu IPv4 en los ajustes de red."
+                )
+                self.query_one("#direcciones", Static).update(texto_seguro("📶 " + comando))
                 self.query_one("#huella-resumen", Static).update(texto_seguro("🔒 Tu huella: " + self.info_red["huella"]))
         else:
             self.query_one("#clave").focus()
@@ -500,14 +504,41 @@ class BlueCryptApp(App):
         finally:
             self.procesando_red = False
 
-    def escribir_chat(self, texto, estilo=None) -> None:
-        self.query_one("#chat", RichLog).write(texto_seguro(texto, estilo))
+    def limpiar_chat(self) -> None:
+        self.ids_mensajes.clear()
+        self.lineas_chat.clear()
+        self.query_one("#chat", RichLog).clear()
+
+    def escribir_chat(self, texto, estilo=None, *, recibo=None) -> None:
+        linea = texto_seguro(texto, estilo)
+        self.lineas_chat.append((recibo, linea))
+        self.query_one("#chat", RichLog).write(linea)
+
+    def confirmar_recepcion(self, identificador) -> None:
+        for indice, (recibo, _) in enumerate(self.lineas_chat):
+            if recibo == identificador:
+                self.lineas_chat[indice] = (
+                    None, texto_seguro("  ✓ Entregado", MENTA),
+                )
+                break
+        else:
+            return
+
+        chat = self.query_one("#chat", RichLog)
+        al_final = chat.is_vertical_scroll_end
+        posicion = chat.scroll_y
+        chat.clear()
+        for _, linea in self.lineas_chat:
+            chat.write(linea, scroll_end=False)
+        if al_final:
+            chat.scroll_end(animate=False)
+        else:
+            chat.scroll_to(y=posicion, animate=False)
 
     def terminar_conversacion(self) -> None:
         self.token = self.contacto = None
         self.estado_chat = "Desconectado"
-        self.ids_mensajes.clear()
-        self.query_one("#chat", RichLog).clear()
+        self.limpiar_chat()
         self.query_one("#linea", Input).value = ""
         self.query_one("#red-vistas", ContentSwitcher).current = "dashboard"
         if self.sesion is not None:
@@ -530,12 +561,11 @@ class BlueCryptApp(App):
             elif tipo == "conectado":
                 self.contacto = evento["nombre"]
                 self.estado_chat = "Conectado"
-                self.ids_mensajes.clear()
-                self.query_one("#chat", RichLog).clear()
+                self.limpiar_chat()
                 for mensaje in evento.get("historial", []):
                     self.ids_mensajes.add(mensaje["id"])
                     self.escribir_chat(f"{mensaje['fecha']} · {mensaje['emisor']}: {mensaje['texto']}")
-                self.escribir_chat("Conectado con " + self.contacto + ". Firma e integridad verificadas en cada mensaje.", MENTA)
+                self.escribir_chat("Conectado con " + self.contacto, MENTA)
                 self.query_one("#red-vistas", ContentSwitcher).current = "chat"
                 self.cabecera("Chat con " + self.contacto)
                 self.atajos()
@@ -547,15 +577,15 @@ class BlueCryptApp(App):
                     autor = "Tú" if tipo == "enviado" else evento["nombre"]
                     self.escribir_chat(f"{autor}: {evento['texto']}", AQUA if tipo == "enviado" else TEXTO)
                     if tipo == "enviado":
-                        self.escribir_chat("  Esperando confirmación", DURAZNO)
+                        self.escribir_chat("  ◷ Pendiente", DURAZNO, recibo=evento["id"])
                     else:
-                        self.escribir_chat("  ✓ Firma RSA-PSS válida y tag GCM correcto", MENTA)
-                    # Depuración: algoritmos y el inicio del texto cifrado. Nunca claves.
-                    self.escribir_chat(f"  {ALGORITMOS} · cifrado: {evento['cifrado'][:24]}…", "dim")
+                        self.escribir_chat("  ✓ Verificado", MENTA)
+                    if self.depuracion:
+                        self.escribir_chat(f"  {ALGORITMOS} · cifrado: {evento['cifrado'][:24]}…", "dim")
                 self.query_one("#red-vistas", ContentSwitcher).current = "chat"
                 self.atajos()
             elif tipo == "entregado":
-                self.escribir_chat("✓ Recepción confirmada: " + evento["id"][:8], MENTA)
+                self.confirmar_recepcion(evento["id"])
             elif tipo == "fin":
                 self.terminar_conversacion()
                 self.avisar("Conversación terminada: " + evento["motivo"])
@@ -568,10 +598,20 @@ def main() -> None:
     parser.add_argument("--datos", type=Path, help="Carpeta de cuentas y claves.")
     parser.add_argument("--puerto", type=int, default=0)
     parser.add_argument("--interfaz", help="IPv4 local de escucha.")
+    parser.add_argument("--sin-color", action="store_true", help="Mostrar la interfaz en escala de grises.")
+    parser.add_argument("--depuracion", action="store_true", help="Mostrar los algoritmos y un fragmento cifrado en el chat.")
     argumentos = parser.parse_args()
     if not 0 <= argumentos.puerto <= 65535:
         parser.error("El puerto debe estar entre 0 y 65535.")
-    app = BlueCryptApp(argumentos.datos, puerto=argumentos.puerto, interfaz=argumentos.interfaz)
+    # Textual lee NO_COLOR al crear la aplicación. BlueCrypt usa su tema por defecto.
+    if argumentos.sin_color:
+        os.environ["NO_COLOR"] = "1"
+    else:
+        os.environ.pop("NO_COLOR", None)
+    app = BlueCryptApp(
+        argumentos.datos, puerto=argumentos.puerto, interfaz=argumentos.interfaz,
+        depuracion=argumentos.depuracion,
+    )
     try:
         app.run(inline=os.name != "nt")
     finally:

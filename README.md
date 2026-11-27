@@ -33,10 +33,10 @@ Para abrirla otro día basta con repetir el último comando de tu sistema. La pr
 ## Prueba del chat
 
 1. Abre BlueCrypt en dos equipos de la misma red local e inicia sesión con cuentas de nombres distintos.
-2. En uno de los equipos, consulta la IPv4 local en los ajustes de red y apunta el puerto que muestra BlueCrypt tras iniciar sesión.
+2. En uno de los equipos, copia el comando que aparece junto a **Para conectar contigo** tras iniciar sesión. Si tienes varias redes activas, comprueba que la IPv4 corresponde a la red que compartís.
 3. Desde el otro equipo escribe `/ip 192.168.1.20 43123` en el chat, usando la IPv4 y el puerto del paso anterior. Solo uno de los dos tiene que iniciar la conexión.
 4. En la primera conexión, cada persona comprueba que su huella propia coincide con la huella del contacto que ve la otra. Si ambas coinciden, escribid `/aceptar VERIFICADA` en los dos equipos. Para un contacto ya verificado, basta con `/aceptar`.
-5. Enviad un mensaje en cada sentido. En el receptor aparece **Firma e integridad verificadas**. Probad también `/desconectar` y `/historial` para comprobar que podéis volver a leer los mensajes.
+5. Enviad un mensaje en cada sentido. En el receptor aparece **✓ Verificado**. En el emisor, el estado del mismo mensaje cambia de **◷ Pendiente** a **✓ Entregado** cuando llega el recibo firmado. Probad también `/desconectar` y `/historial` para comprobar que podéis volver a leer los mensajes.
 
 | Comando | Qué hace |
 | --- | --- |
@@ -69,7 +69,7 @@ Crea una cuenta distinta en cada ventana. Desde la primera, conecta con `/ip 127
 | Verificar la firma del emisor | **RSA-2048 con PSS y SHA-256**, con un par de claves distinto del que usamos para OAEP. Firmamos el sobre completo, salvo el propio campo de firma. La aplicación verifica la firma antes de descifrar y rechaza también el sobre si falla la etiqueta GCM. |
 | Asociar claves públicas a un contacto | **SHA-256** sobre el nombre y las dos claves públicas. Comparamos la huella por un canal de confianza en la primera conexión. Tras la aceptación mutua se guardan las claves públicas, y un cambio posterior bloquea la conexión. |
 
-Al registrarse se generan los dos pares RSA. Las privadas se guardan en SQLite en PKCS#8 cifrado con AES-256-GCM. La clave de ese cifrado se deriva de la contraseña con **scrypt** (N = 2¹⁷, r = 8, p = 1, unos 128 MiB por intento) y una sal aleatoria de 16 bytes, así que robar la base no da un atajo más barato que bcrypt. Si el usuario no existe, el login compara la contraseña con un hash bcrypt señuelo para tardar lo mismo y no revelar qué cuentas hay. Las claves AES solo se conservan en el sobre cifradas con RSA. Bajo cada mensaje, el chat muestra una línea de depuración con los algoritmos, sus parámetros y el inicio del texto cifrado, nunca claves ni contraseñas. Para generar la clave AES usamos `AESGCM.generate_key` y para el nonce y los retos de red usamos `os.urandom`. Al generar una clave nueva por mensaje, evitamos reutilizar el nonce bajo una clave compartida entre mensajes.
+Al registrarse se generan los dos pares RSA. Las privadas se guardan en SQLite en PKCS#8 cifrado con AES-256-GCM. La clave de ese cifrado se deriva de la contraseña con **scrypt** (N = 2¹⁷, r = 8, p = 1, unos 128 MiB por intento) y una sal aleatoria de 16 bytes, así que robar la base no da un atajo más barato que bcrypt. Si el usuario no existe, el login compara la contraseña con un hash bcrypt señuelo para tardar lo mismo y no revelar qué cuentas hay. Las claves AES solo se conservan en el sobre cifradas con RSA. Al iniciar con `python -m bluecrypt --depuracion`, el chat añade los algoritmos, sus parámetros y el inicio del texto cifrado. Las claves y contraseñas quedan fuera de esa vista. Para generar la clave AES usamos `AESGCM.generate_key` y para el nonce y los retos de red usamos `os.urandom`. Al generar una clave nueva por mensaje, evitamos reutilizar el nonce bajo una clave compartida entre mensajes.
 
 Durante la conexión, cada equipo firma los retos, las identidades y su rol para demostrar que posee su clave privada de firma. Luego, los paquetes de la conversación llevan un identificador de sesión y un número de secuencia firmados. Esto permite rechazar paquetes repetidos, fuera de orden o de otra sesión. El recibo que ve el emisor corresponde a una confirmación firmada del otro equipo.
 

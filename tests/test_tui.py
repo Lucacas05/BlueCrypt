@@ -125,12 +125,35 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ErrorBlueCrypt):
                     red.comando(comando)
 
+    async def test_recibo_actualiza_solo_el_envio_correspondiente(self):
+        from textual.widgets import RichLog
+
+        async with self.app.run_test(size=(108, 35)) as pilot:
+            self.app.query_one("#vistas", ContentSwitcher).current = "red"
+            self.app.query_one("#red-vistas", ContentSwitcher).current = "chat"
+            await pilot.pause()
+            self.app.token = "sesion"
+            for identificador in ("primero", "segundo"):
+                self.app.mostrar_eventos([{
+                    "tipo": "enviado", "token": "sesion", "id": identificador,
+                    "texto": identificador, "cifrado": "cifrado de prueba",
+                }])
+            self.app.mostrar_eventos([{
+                "tipo": "entregado", "token": "sesion", "id": "segundo",
+            }])
+            chat = self.app.query_one("#chat", RichLog)
+            lineas = [linea.text.strip() for linea in chat.lines]
+            self.assertEqual(lineas[lineas.index("Tú: primero") + 1], "◷ Pendiente")
+            self.assertEqual(lineas[lineas.index("Tú: segundo") + 1], "✓ Entregado")
+            self.assertNotIn("cifrado:", "\n".join(lineas))
+
     async def test_chat_real_vistas_y_reconexion(self):
         import asyncio
         from bluecrypt import servicio
         from bluecrypt.tui_red import RedVisual
         from textual.widgets import RichLog
 
+        self.app.depuracion = True
         ruta = Path(self.temporal.name) / 'compa' / 'bluecrypt.db'
         conexion = servicio.abrir_base(ruta)
         try:
@@ -164,6 +187,8 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
             await self.abrir_formulario(pilot, 1)
             self.rellenar('Frase de prueba 2026')
             await self.app.confirmar()
+            mostrar_ip = str(self.app.query_one("#direcciones").render())
+            self.assertIn(f"/ip 127.0.0.1 {self.app.red.nodo.puerto}", mostrar_ip)
             for cmd, titulo in [('/historial', 'Historial'), ('/ayuda', 'Comandos')]:
                 await comando(cmd)
                 self.assertIn(titulo, str(self.app.query_one('#titulo-detalle').render()))
@@ -184,12 +209,17 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
             compa.comando('/aceptar VERIFICADA')
             await esperar(lambda: self.app.estado_chat == 'Conectado')
             await comando('Hola desde la TUI [bold]literal[/bold]')
-            await esperar(lambda: len(self.app.ids_mensajes) == 1)
+            await esperar(lambda: any(
+                "✓ Entregado" in linea.text
+                for linea in self.app.query_one("#chat", RichLog).lines
+            ))
             compa.comando('Respuesta cifrada', token_compa)
             await esperar(lambda: len(self.app.ids_mensajes) == 2)
             self.assertTrue(self.app.query_one('#chat', RichLog).lines)
             chat = '\n'.join(linea.text for linea in self.app.query_one('#chat', RichLog).lines)
             # La línea de depuración muestra algoritmos y parámetros, nunca la clave.
+            self.assertNotIn('◷ Pendiente', chat)
+            self.assertIn('✓ Verificado', chat)
             self.assertIn('AES-256-GCM', chat)
             self.assertIn('RSA-PSS-2048/SHA-256', chat)
             await comando('/desconectar')
