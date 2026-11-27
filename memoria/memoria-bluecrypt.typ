@@ -129,7 +129,7 @@ La copia local de un envío indica que el emisor guardó el sobre. La confirmaci
 
 Al registrarse, el usuario elige un nombre y una contraseña. Aceptamos nombres de entre 3 y 30 caracteres tras normalizarlos. La contraseña debe ocupar entre 12 y 72 bytes en UTF-8 y se usa tal como se escribe. El límite superior corresponde a bcrypt y se comprueba antes de calcular el hash.
 
-Usamos `bcrypt.hashpw` con una sal nueva por cuenta y un coste de 12. SQLite guarda el resultado que incluye los parámetros y la sal. Durante el inicio de sesión, `bcrypt.checkpw` comprueba la contraseña introducida. Si las credenciales fallan, mostramos «Usuario o contraseña incorrectos». Si el usuario no existe, comparamos la contraseña con un hash bcrypt señuelo de coste 12, para reducir las diferencias de tiempo entre intentos fallidos. Cuando las credenciales son correctas, la contraseña también permite abrir las dos claves privadas para esa sesión. La figura 1 muestra la sesión de la cuenta de prueba después de autenticarse.
+Usamos `bcrypt.hashpw` con una sal nueva por cuenta y un coste de 12. SQLite guarda el resultado que incluye los parámetros y la sal. Durante el inicio de sesión, `bcrypt.checkpw` comprueba la contraseña introducida. Si las credenciales fallan, mostramos «Usuario o contraseña incorrectos». Si el nombre es válido pero el usuario no existe, comparamos la contraseña con un hash bcrypt señuelo de coste 12, para reducir las diferencias de tiempo entre intentos fallidos. Un nombre con formato inválido se rechaza sin calcular bcrypt, porque ninguna cuenta puede llamarse así. Cuando las credenciales son correctas, la contraseña también permite abrir las dos claves privadas para esa sesión. La figura 1 muestra la sesión de la cuenta de prueba después de autenticarse.
 
 La práctica 1 nos sirvió para distinguir un hash rápido, como SHA-256, de una función pensada para contraseñas. La sal hace que dos contraseñas iguales produzcan resultados distintos y el coste de bcrypt encarece cada intento de comprobación.
 
@@ -169,7 +169,7 @@ El texto viaja cifrado. La IP, las claves públicas y otros metadatos como los n
 #pagebreak()
 = Pruebas de funcionamiento y seguridad
 
-Las 28 pruebas pasaron en macOS con Python 3.14.10 (72,906 s). También comprobamos la instalación de las dependencias y la ejecución de `python -m bluecrypt --help` en un entorno limpio con Python 3.12. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
+Las 25 pruebas de la versión actual pasaron en Linux con Python 3.12.14 (28,806 s). También comprobamos la instalación de las dependencias y la ejecución de `python -m bluecrypt --help` en un entorno limpio con Python 3.12. Las pruebas crean cuentas y bases temporales. La prueba de conversación usa TCP en el mismo equipo y cubre la aceptación del contacto, el intercambio en ambos sentidos, la desconexión y la recuperación del historial al reconectar.
 
 #table(
   columns: (49mm, 1fr),
