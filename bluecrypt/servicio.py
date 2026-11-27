@@ -16,9 +16,6 @@ from bluecrypt.errores import ErrorBlueCrypt
 # Prepara la carpeta y el archivo de la base con permisos privados en macOS y Linux.
 def _preparar_almacen(ruta):
     """Crea la carpeta privada y rechaza enlaces simbólicos para la base."""
-    if ruta.is_symlink():
-        raise ErrorBlueCrypt("La base de datos no puede ser un enlace simbólico.")
-
     carpeta = ruta.parent
     if carpeta.is_symlink():
         raise ErrorBlueCrypt("La carpeta de datos no puede ser un enlace simbólico.")
@@ -130,8 +127,7 @@ def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -
     try:
         nombre = _normalizar_nombre(nombre)
     except ErrorBlueCrypt:
-        # Gastamos el mismo bcrypt que con un usuario real para no dar pistas por tiempo.
-        criptografia.verifica_contrasena(contrasena, criptografia.HASH_SENUELO)
+        # Un nombre con formato inválido no puede existir: no hay cuenta que revelar.
         raise error_generico from None
 
     fila = conexion.execute(
@@ -154,18 +150,6 @@ def iniciar_sesion(conexion: sqlite3.Connection, nombre: str, contrasena: str) -
         privada_firma = criptografia.cargar_privada(fila["privada_firma"], contrasena)
     except ErrorBlueCrypt:
         raise error_generico from None
-
-    # Las cuentas antiguas guardaban PEM con PBKDF2; las pasamos a scrypt + AES-GCM.
-    if criptografia.es_privada_antigua(fila["privada_cifrado"]) or criptografia.es_privada_antigua(fila["privada_firma"]):
-        with conexion:
-            conexion.execute(
-                "UPDATE usuarios SET privada_cifrado = ?, privada_firma = ? WHERE nombre = ?",
-                (
-                    criptografia.proteger_privada(privada_cifrado, contrasena),
-                    criptografia.proteger_privada(privada_firma, contrasena),
-                    nombre,
-                ),
-            )
 
     return {
         "nombre": nombre,

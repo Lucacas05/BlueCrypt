@@ -175,9 +175,6 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('/usuarios', str(self.app.query_one('#detalle').render()))
             self.assertNotIn('/conectar', str(self.app.query_one('#detalle').render()))
             self.assertIn('/ip DIRECCION PUERTO', str(self.app.query_one('#detalle').render()))
-            await comando('/huella')
-            self.assertEqual(self.app.query_one('#red-vistas', ContentSwitcher).current, 'dashboard')
-            self.assertIn('visible', str(self.app.query_one('#aviso').render()))
             await comando(f'/ip 127.0.0.1 {compa.nodo.puerto}')
             await esperar(lambda: self.app.token is not None and compa.solicitud is not None)
             token_compa = compa.solicitud['token']
@@ -191,6 +188,10 @@ class PruebasTui(unittest.IsolatedAsyncioTestCase):
             compa.comando('Respuesta cifrada', token_compa)
             await esperar(lambda: len(self.app.ids_mensajes) == 2)
             self.assertTrue(self.app.query_one('#chat', RichLog).lines)
+            chat = '\n'.join(linea.text for linea in self.app.query_one('#chat', RichLog).lines)
+            # La línea de depuración muestra algoritmos y parámetros, nunca la clave.
+            self.assertIn('AES-256-GCM', chat)
+            self.assertIn('RSA-PSS-2048/SHA-256', chat)
             await comando('/desconectar')
             self.assertEqual(self.app.query_one('#chat', RichLog).lines, [])
             self.assertIsNone(self.app.token)

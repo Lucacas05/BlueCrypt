@@ -172,5 +172,5 @@ def historial(conexion, sesion, nombre_contacto=None):
             raise ErrorBlueCrypt("El historial contiene un mensaje no verificable.") from exc
         resultado.append({"id": sobre["id"], "emisor": sobre["emisor"],
                           "receptor": sobre["receptor"], "fecha": sobre["fecha"],
-                          "texto": texto, "cifrado": sobre["cifrado"]})
+                          "texto": texto})
     return resultado

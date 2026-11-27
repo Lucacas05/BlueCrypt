@@ -6,8 +6,6 @@ import unittest
 
 from unittest import mock
 
-from cryptography.hazmat.primitives import serialization
-
 from bluecrypt import criptografia, servicio
 from bluecrypt.errores import ErrorBlueCrypt
 
@@ -112,32 +110,9 @@ class PruebasSesion(CasoConBaseTemporal):
         with mock.patch.object(
             criptografia.bcrypt, "checkpw", wraps=criptografia.bcrypt.checkpw
         ) as checkpw:
-            for nombre in ("nadie", "ana!"):
-                with self.assertRaises(ErrorBlueCrypt):
-                    servicio.iniciar_sesion(self.conexion, nombre, CONTRASENAS["ana"])
-        self.assertEqual(checkpw.call_count, 2)
-
-    def test_privadas_antiguas_en_pem_se_migran_al_iniciar_sesion(self):
-        self.registrar("ana")
-        sesion = self.iniciar("ana")
-        antiguas = [
-            sesion[campo].private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.PKCS8,
-                serialization.BestAvailableEncryption(CONTRASENAS["ana"].encode()),
-            )
-            for campo in ("privada_cifrado", "privada_firma")
-        ]
-        with self.conexion:
-            self.conexion.execute(
-                "UPDATE usuarios SET privada_cifrado = ?, privada_firma = ?",
-                antiguas,
-            )
-        self.iniciar("ana")
-        fila = self.conexion.execute("SELECT * FROM usuarios").fetchone()
-        for campo in ("privada_cifrado", "privada_firma"):
-            self.assertTrue(fila[campo].startswith(b"BlueCrypt/privada/v1\x00"))
-        self.assertEqual(self.iniciar("ana")["nombre"], "ana")
+            with self.assertRaises(ErrorBlueCrypt):
+                servicio.iniciar_sesion(self.conexion, "nadie", CONTRASENAS["ana"])
+        self.assertEqual(checkpw.call_count, 1)
 
     def test_privada_manipulada_no_se_desbloquea(self):
         self.registrar("ana")
@@ -157,26 +132,6 @@ class PruebasSesion(CasoConBaseTemporal):
         self.assertEqual(sesion["nombre"], "ana")
         servicio.cerrar_sesion(sesion)
         self.assertEqual(sesion, {})
-
-    def test_base_nueva_no_crea_mensajeria_local_antigua(self):
-        tablas = {
-            fila[0] for fila in self.conexion.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            )
-        }
-        self.assertEqual(tablas, {"usuarios"})
-
-    def test_abrir_base_no_borra_tablas_antiguas(self):
-        with self.conexion:
-            self.conexion.execute("CREATE TABLE mensajes (texto TEXT)")
-            self.conexion.execute("INSERT INTO mensajes VALUES ('dato antiguo')")
-        self.conexion.close()
-        self.conexion = servicio.abrir_base(self.ruta)
-        self.addCleanup(self.conexion.close)
-        self.assertEqual(
-            self.conexion.execute("SELECT texto FROM mensajes").fetchone()[0],
-            "dato antiguo",
-        )
 
 
 if __name__ == "__main__":

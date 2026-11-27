@@ -95,8 +95,6 @@ class RedVisual:
             self.nodo.desconectar()
             self.solicitud = None
             return ["Conversación desconectada."]
-        if comando == "/huella" and not args:
-            raise ErrorBlueCrypt("La huella ya está visible en el panel superior.")
         raise ErrorBlueCrypt("Comando no válido. Usa /ayuda.")
 
     def cerrar(self):

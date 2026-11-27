@@ -28,16 +28,6 @@ MAX_PAQUETE = 128 * 1024
 DOMINIO = b"BlueCrypt/red/v1\x00"
 
 
-# Construye el objeto JSON y rechaza los campos que aparecen más de una vez.
-def _sin_duplicados(pares):
-    resultado = {}
-    for clave, valor in pares:
-        if clave in resultado:
-            raise ErrorBlueCrypt("Campo de red duplicado.")
-        resultado[clave] = valor
-    return resultado
-
-
 # Lee del socket los bytes pedidos y controla el plazo y el cierre de la conexión.
 def _leer_exactos(canal, cantidad, plazo=None):
     # TCP puede entregar un paquete en varios trozos, así que vamos juntando los bytes.
@@ -65,7 +55,7 @@ def recibir_paquete(canal, plazo=None):
         raise ErrorBlueCrypt("El paquete de red supera el tamaño permitido.")
     cuerpo = _leer_exactos(canal, longitud, time.monotonic() + 15)
     try:
-        paquete = json.loads(cuerpo.decode("utf-8"), object_pairs_hook=_sin_duplicados)
+        paquete = json.loads(cuerpo.decode("utf-8"))
     except (ValueError, UnicodeError, RecursionError) as exc:
         raise ErrorBlueCrypt("El paquete de red no contiene JSON válido.") from exc
     if not isinstance(paquete, dict):
@@ -92,7 +82,7 @@ def _firmar(sesion, datos):
 # Comprueba la firma de red con la clave pública del contacto.
 def _verificar(identidad, datos, firma):
     try:
-        valor = cripto.decodificar_base64(firma, "firma de red", 256, 256)
+        valor = cripto.decodificar_base64(firma, "firma de red")
         publica = cripto.cargar_publica(identidad["publica_firma"].encode("ascii"))
         publica.verify(valor, DOMINIO + json_bytes(datos),
                        cripto.padding_firma(), hashes.SHA256())

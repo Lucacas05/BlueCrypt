@@ -157,7 +157,7 @@ class Nodo:
                         # Comprobamos y guardamos el sobre antes de mostrarlo y mandar el recibo.
                         texto = contactos.guardar_mensaje(base, self.sesion, identidad, contenido, True)
                         self._evento("mensaje", token=actual.token, nombre=nombre, texto=texto,
-                                     id=contenido["id"], cifrado=contenido["cifrado"], verificado=True)
+                                     id=contenido["id"], cifrado=contenido["cifrado"])
                         canal.enviar("recibo", contenido["id"])
                     else:
                         # Un recibo tiene que corresponder a un envío que todavía esté pendiente.

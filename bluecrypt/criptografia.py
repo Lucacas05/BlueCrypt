@@ -44,28 +44,20 @@ _TAMANO_RSA = 2048
 _EXPONENTE_RSA = 65537
 _TAMANO_CLAVE_AES = 32
 _TAMANO_NONCE = 12
-_TAMANO_ETIQUETA_GCM = 16
-_TAMANO_BLOQUE_RSA = _TAMANO_RSA // 8
 _MAX_CARACTERES_TEXTO = 10000
-_MAX_BYTES_TEXTO = 4 * _MAX_CARACTERES_TEXTO  # Cada carácter UTF-8 ocupa hasta 4 bytes.
-_MIN_BYTES_CIFRADO = 1 + _TAMANO_ETIQUETA_GCM
-_MAX_BYTES_CIFRADO = _MAX_BYTES_TEXTO + _TAMANO_ETIQUETA_GCM
+
+# Resumen para la línea de depuración de la interfaz. Nunca incluye claves.
+ALGORITMOS = (
+    "AES-256-GCM (nonce 96 bits, tag 128 bits) · clave AES envuelta con "
+    "RSA-OAEP-2048/SHA-256 · firma RSA-PSS-2048/SHA-256"
+)
 
 _PATRON_NOMBRE = re.compile(r"^[a-z0-9_]{3,30}$")
 _PATRON_ID = re.compile(r"^[0-9a-f]{32}$")
-_PATRON_FECHA = re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$"
-)
 
 _CAMPOS_METADATOS = ("version", "id", "fecha", "emisor", "receptor")
-_LONGITUDES_BINARIAS = {
-    "nonce": (_TAMANO_NONCE, _TAMANO_NONCE),
-    "cifrado": (_MIN_BYTES_CIFRADO, _MAX_BYTES_CIFRADO),
-    "clave_emisor": (_TAMANO_BLOQUE_RSA, _TAMANO_BLOQUE_RSA),
-    "clave_receptor": (_TAMANO_BLOQUE_RSA, _TAMANO_BLOQUE_RSA),
-    "firma": (_TAMANO_BLOQUE_RSA, _TAMANO_BLOQUE_RSA),
-}
-_CAMPOS_SOBRE = set(_CAMPOS_METADATOS) | _LONGITUDES_BINARIAS.keys()
+_CAMPOS_BINARIOS = ("nonce", "cifrado", "clave_emisor", "clave_receptor", "firma")
+_CAMPOS_SOBRE = set(_CAMPOS_METADATOS) | set(_CAMPOS_BINARIOS)
 
 
 # Pasa la contraseña a bytes UTF-8 tal como la escribió el usuario.
@@ -112,7 +104,7 @@ def _derivar_clave_privada(contrasena: bytes, sal: bytes) -> bytes:
                   r=_SCRYPT_R, p=_SCRYPT_P).derive(contrasena)
 
 
-def proteger_privada(clave: rsa.RSAPrivateKey, contrasena: str) -> bytes:
+def _proteger_privada(clave: rsa.RSAPrivateKey, contrasena: str) -> bytes:
     """Cifra la privada PKCS#8 con AES-256-GCM y una clave derivada con scrypt."""
     datos_contrasena = _validar_contrasena(contrasena)
     sal = os.urandom(_TAMANO_SAL)
@@ -128,11 +120,6 @@ def proteger_privada(clave: rsa.RSAPrivateKey, contrasena: str) -> bytes:
         nonce, der, cabecera
     )
     return cabecera + nonce + cifrado
-
-
-def es_privada_antigua(datos: bytes) -> bool:
-    """Indica si la privada sigue en el PEM cifrado de versiones anteriores."""
-    return isinstance(datos, (bytes, bytearray)) and bytes(datos).startswith(b"-----BEGIN")
 
 
 # Pasa la clave pública a PEM para poder guardarla e intercambiarla.
@@ -153,7 +140,7 @@ def crear_claves(contrasena: str) -> dict[str, bytes]:
             public_exponent=_EXPONENTE_RSA,
             key_size=_TAMANO_RSA,
         )
-        claves[f"privada_{uso}"] = proteger_privada(privada, contrasena)
+        claves[f"privada_{uso}"] = _proteger_privada(privada, contrasena)
         claves[f"publica_{uso}"] = serializar_publica(privada.public_key())
     return claves
 
@@ -165,18 +152,15 @@ def cargar_privada(datos: bytes, contrasena: str) -> rsa.RSAPrivateKey:
     datos = bytes(datos)
     try:
         datos_contrasena = _bytes_contrasena(contrasena)
-        if es_privada_antigua(datos):
-            # Cuentas creadas antes de usar scrypt; el login las vuelve a cifrar.
-            clave = serialization.load_pem_private_key(datos, password=datos_contrasena)
-        else:
-            inicio_nonce = len(_CABECERA_PRIVADA) + _TAMANO_SAL
-            if not datos.startswith(_CABECERA_PRIVADA) or len(datos) <= inicio_nonce + _TAMANO_NONCE:
-                raise ValueError("Formato de privada desconocido.")
-            cabecera = datos[:inicio_nonce]
-            nonce = datos[inicio_nonce:inicio_nonce + _TAMANO_NONCE]
-            clave_aes = _derivar_clave_privada(datos_contrasena, cabecera[len(_CABECERA_PRIVADA):])
-            der = AESGCM(clave_aes).decrypt(nonce, datos[inicio_nonce + _TAMANO_NONCE:], cabecera)
-            clave = serialization.load_der_private_key(der, password=None)
+        inicio_nonce = len(_CABECERA_PRIVADA) + _TAMANO_SAL
+        if not datos.startswith(_CABECERA_PRIVADA) or len(datos) <= inicio_nonce + _TAMANO_NONCE:
+            raise ValueError("Formato de privada desconocido.")
+        # Formato: cabecera + sal | nonce | cifrado con tag. La cabecera y la sal son AAD.
+        cabecera = datos[:inicio_nonce]
+        nonce = datos[inicio_nonce:inicio_nonce + _TAMANO_NONCE]
+        clave_aes = _derivar_clave_privada(datos_contrasena, cabecera[len(_CABECERA_PRIVADA):])
+        der = AESGCM(clave_aes).decrypt(nonce, datos[inicio_nonce + _TAMANO_NONCE:], cabecera)
+        clave = serialization.load_der_private_key(der, password=None)
     except (TypeError, ValueError, InvalidTag, UnsupportedAlgorithm) as exc:
         raise ErrorBlueCrypt("No se pudo desbloquear la clave privada.") from exc
     if not isinstance(clave, rsa.RSAPrivateKey) or clave.key_size != _TAMANO_RSA:
@@ -194,13 +178,6 @@ def cargar_publica(pem: bytes) -> rsa.RSAPublicKey:
         raise ErrorBlueCrypt("La clave pública no es válida.") from exc
     if not isinstance(clave, rsa.RSAPublicKey) or clave.key_size != _TAMANO_RSA:
         raise ErrorBlueCrypt("La clave pública no es RSA de 2048 bits.")
-    return clave
-
-
-# Comprueba que la privada que vamos a usar sea del tipo y tamaño esperados.
-def _validar_privada_rsa(clave: object, uso: str) -> rsa.RSAPrivateKey:
-    if not isinstance(clave, rsa.RSAPrivateKey) or clave.key_size != _TAMANO_RSA:
-        raise ErrorBlueCrypt(f"La clave privada de {uso} no es válida.")
     return clave
 
 
@@ -258,51 +235,23 @@ def _validar_texto(texto: object) -> bytes:
         raise ErrorBlueCrypt("El mensaje no es texto UTF-8 válido.") from exc
 
 
-# Comprueba que la fecha recibida exista y esté escrita en UTC.
-def _validar_fecha(fecha: object) -> None:
-    if not isinstance(fecha, str) or not _PATRON_FECHA.fullmatch(fecha):
-        raise ErrorBlueCrypt("La fecha del sobre no es ISO UTC.")
-    try:
-        datetime.fromisoformat(fecha)
-    except ValueError as exc:
-        raise ErrorBlueCrypt("La fecha del sobre no es ISO UTC.") from exc
-
-
 # Pasa los datos binarios a texto base64 para incluirlos en el JSON.
 def _codificar_base64(datos: bytes) -> str:
     return base64.b64encode(datos).decode("ascii")
 
 
-def decodificar_base64(
-    valor: object,
-    campo: str,
-    minimo: int,
-    maximo: int,
-) -> bytes:
-    """Decodifica base64 estándar, canónico y con tamaño dentro del límite."""
+def decodificar_base64(valor: object, campo: str) -> bytes:
+    """Decodifica un campo base64 del sobre o de la red."""
     if not isinstance(valor, str):
-        raise ErrorBlueCrypt(f"El campo {campo} del sobre no es válido.")
-    limite_codificado = 4 * ((maximo + 2) // 3)
-    if len(valor) > limite_codificado:
-        raise ErrorBlueCrypt(f"El campo {campo} del sobre es demasiado grande.")
+        raise ErrorBlueCrypt(f"El campo {campo} no es válido.")
     try:
-        datos = base64.b64decode(valor, validate=True)
+        return base64.b64decode(valor, validate=True)
     except ValueError as exc:
-        raise ErrorBlueCrypt(
-            f"El campo {campo} del sobre no es base64 válido."
-        ) from exc
-    # Pedimos una sola forma de escribir cada valor en base64.
-    if _codificar_base64(datos) != valor:
-        raise ErrorBlueCrypt(
-            f"El campo {campo} del sobre no usa base64 canónico."
-        )
-    if not minimo <= len(datos) <= maximo:
-        raise ErrorBlueCrypt(f"El tamaño del campo {campo} no es válido.")
-    return datos
+        raise ErrorBlueCrypt(f"El campo {campo} no es base64 válido.") from exc
 
 
 def _validar_esquema_sobre(sobre: object) -> dict[str, bytes]:
-    """Valida tipos, nombres, fecha y longitudes antes de tocar la firma."""
+    """Valida campos, tipos y nombres antes de tocar la firma."""
     if not isinstance(sobre, dict):
         raise ErrorBlueCrypt("El sobre debe ser un diccionario.")
     if sobre.keys() != _CAMPOS_SOBRE:
@@ -321,12 +270,10 @@ def _validar_esquema_sobre(sobre: object) -> dict[str, bytes]:
     ):
         raise ErrorBlueCrypt("El identificador del sobre no es válido.")
 
-    _validar_fecha(sobre["fecha"])
+    if not isinstance(sobre["fecha"], str):
+        raise ErrorBlueCrypt("La fecha del sobre no es válida.")
 
-    return {
-        campo: decodificar_base64(sobre[campo], campo, minimo, maximo)
-        for campo, (minimo, maximo) in _LONGITUDES_BINARIAS.items()
-    }
+    return {campo: decodificar_base64(sobre[campo], campo) for campo in _CAMPOS_BINARIOS}
 
 
 def crear_sobre(
@@ -341,7 +288,6 @@ def crear_sobre(
     emisor = validar_nombre(emisor, "emisor")
     receptor = validar_nombre(receptor, "receptor")
     datos_texto = _validar_texto(texto)
-    privada_firma = _validar_privada_rsa(privada_firma, "firma")
     clave_publica_emisor = cargar_publica(publica_emisor)
     clave_publica_receptor = cargar_publica(publica_receptor)
 
@@ -383,10 +329,7 @@ def crear_sobre(
     return sobre
 
 
-def _verificar_sobre(
-    sobre: object,
-    publica_firma: bytes,
-) -> dict[str, bytes]:
+def _verificar_sobre(sobre: object, publica_firma: bytes) -> dict[str, bytes]:
     """Valida el esquema y la firma; devuelve los bytes ya decodificados."""
     decodificados = _validar_esquema_sobre(sobre)
     clave_publica = cargar_publica(publica_firma)
@@ -401,14 +344,9 @@ def _verificar_sobre(
             padding_firma(),
             hashes.SHA256(),
         )
-    except InvalidSignature as exc:
+    except (InvalidSignature, ValueError) as exc:
         raise ErrorBlueCrypt("La firma del sobre no es válida.") from exc
     return decodificados
-
-
-def verificar_sobre(sobre: dict[str, object], publica_firma: bytes) -> None:
-    """Comprueba el esquema completo y la firma del emisor."""
-    _verificar_sobre(sobre, publica_firma)
 
 
 def abrir_sobre(
@@ -426,7 +364,6 @@ def abrir_sobre(
     ):
         raise ErrorBlueCrypt("El usuario no participa en este mensaje.")
 
-    privada_cifrado = _validar_privada_rsa(privada_cifrado, "cifrado")
     campo_clave = "clave_emisor" if nombre == sobre["emisor"] else "clave_receptor"
     clave_envuelta = decodificados[campo_clave]
 
@@ -434,8 +371,6 @@ def abrir_sobre(
         clave_aes = privada_cifrado.decrypt(clave_envuelta, _padding_oaep())
     except (TypeError, ValueError) as exc:
         raise ErrorBlueCrypt("No se pudo abrir la clave del mensaje.") from exc
-    if len(clave_aes) != _TAMANO_CLAVE_AES:
-        raise ErrorBlueCrypt("No se pudo abrir la clave del mensaje.")
 
     # GCM solo devuelve el texto si la etiqueta pasa la comprobación.
     aad = json_bytes(_metadatos(sobre))
@@ -447,12 +382,7 @@ def abrir_sobre(
         )
     except (InvalidTag, TypeError, ValueError) as exc:
         raise ErrorBlueCrypt("No se pudo descifrar el mensaje.") from exc
-    if not 1 <= len(datos) <= _MAX_BYTES_TEXTO:
-        raise ErrorBlueCrypt("El mensaje descifrado no tiene un tamaño válido.")
     try:
-        texto = datos.decode("utf-8")
+        return datos.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ErrorBlueCrypt("El mensaje descifrado no es UTF-8 válido.") from exc
-    # Un sobre firmado también debe respetar los límites de la aplicación.
-    _validar_texto(texto)
-    return texto

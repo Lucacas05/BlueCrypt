@@ -18,6 +18,8 @@ from textual.widgets import Button, ContentSwitcher, Input, Label, OptionList, R
 from textual.widgets.option_list import Option
 
 from bluecrypt import servicio
+from bluecrypt.contactos import huella
+from bluecrypt.criptografia import ALGORITMOS
 from bluecrypt.errores import ErrorBlueCrypt
 from bluecrypt.tui_red import RedVisual
 
@@ -353,7 +355,7 @@ class BlueCryptApp(App):
         texto.append("📶 Red:     ")
         texto.append("Escuchando" if self.red else "Sin sesión", style=MENTA if self.red else DURAZNO)
         texto.append("\n\n🔒 Cifrado: ")
-        texto.append("Activo (AES-256)" if self.estado_chat == "Conectado" else "Sin conversación", style=MENTA if self.estado_chat == "Conectado" else DURAZNO)
+        texto.append("Activo (AES-256-GCM)" if self.estado_chat == "Conectado" else "Sin conversación", style=MENTA if self.estado_chat == "Conectado" else DURAZNO)
         texto.append("\n\n👤 Sesión:  ")
         texto.append(nombre, style=MENTA if self.sesion else DURAZNO)
         texto.append("\n\nChat:    " + self.estado_chat)
@@ -519,7 +521,6 @@ class BlueCryptApp(App):
                 self.token = evento["token"]
                 self.contacto = evento["identidad"]["nombre"]
                 self.estado_chat = "Pendiente de verificar"
-                from .contactos import huella
                 instrucciones = "Contacto ya guardado: /aceptar" if evento["conocida"] else "Compara ambas huellas por un canal fiable.\nSolo si coinciden: /aceptar VERIFICADA"
                 self.detalle("Verificar contacto: " + self.contacto, "Tu huella:\n" + self.info_red["huella"] + "\n\nHuella del contacto:\n" + huella(evento["identidad"]) + "\n\n" + instrucciones + "\n/rechazar para cancelar. Ambos debéis aceptar.")
             elif evento.get("token") != self.token and not (
@@ -545,7 +546,12 @@ class BlueCryptApp(App):
                     self.ids_mensajes.add(evento["id"])
                     autor = "Tú" if tipo == "enviado" else evento["nombre"]
                     self.escribir_chat(f"{autor}: {evento['texto']}", AQUA if tipo == "enviado" else TEXTO)
-                    self.escribir_chat("  Esperando confirmación" if tipo == "enviado" else "  ✓ Firma e integridad verificadas", DURAZNO if tipo == "enviado" else MENTA)
+                    if tipo == "enviado":
+                        self.escribir_chat("  Esperando confirmación", DURAZNO)
+                    else:
+                        self.escribir_chat("  ✓ Firma RSA-PSS válida y tag GCM correcto", MENTA)
+                    # Depuración: algoritmos y el inicio del texto cifrado. Nunca claves.
+                    self.escribir_chat(f"  {ALGORITMOS} · cifrado: {evento['cifrado'][:24]}…", "dim")
                 self.query_one("#red-vistas", ContentSwitcher).current = "chat"
                 self.atajos()
             elif tipo == "entregado":

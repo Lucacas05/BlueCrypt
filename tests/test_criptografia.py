@@ -10,7 +10,6 @@ from bluecrypt.criptografia import (
     cargar_privada,
     crear_claves,
     crear_sobre,
-    verificar_sobre,
     json_bytes,
     padding_firma,
 )
@@ -86,7 +85,6 @@ class PruebasSobre(unittest.TestCase):
     def test_emisor_y_receptor_abren_el_mismo_texto(self):
         sobre = self._crear_sobre()
 
-        self.assertIsNone(verificar_sobre(sobre, self._publica_firma("alice")))
         self.assertEqual(self._abrir(sobre, "alice"), TEXTO)
         self.assertEqual(self._abrir(sobre, "bob"), TEXTO)
 
@@ -94,9 +92,7 @@ class PruebasSobre(unittest.TestCase):
         sobre = self._crear_sobre()
         sobre["firma"] = _b64_alterado(sobre["firma"])
 
-        with self.assertRaises(ErrorBlueCrypt):
-            verificar_sobre(sobre, self._publica_firma("alice"))
-        with self.assertRaises(ErrorBlueCrypt):
+        with self.assertRaisesRegex(ErrorBlueCrypt, "firma del sobre no es válida"):
             self._abrir(sobre, "bob")
 
     def test_cifrado_o_tag_modificados_se_rechazan_aunque_la_firma_sea_valida(self):
@@ -110,7 +106,6 @@ class PruebasSobre(unittest.TestCase):
                     json_bytes(sobre), padding_firma(), hashes.SHA256()
                 )
                 sobre["firma"] = _b64(firma)
-                verificar_sobre(sobre, self._publica_firma("alice"))
 
                 with self.assertRaisesRegex(ErrorBlueCrypt, "No se pudo descifrar"):
                     self._abrir(sobre, "bob")

@@ -141,14 +141,14 @@ Ciframos la clave AES con RSA-2048 y OAEP, con SHA-256 tanto para el hash como p
 
 == Generación y almacenamiento
 
-Cada cuenta tiene dos pares RSA-2048 con exponente público 65537. Un par se dedica al cifrado de claves AES y el otro a la firma. Las privadas se serializan en `PKCS#8` y se cifran con AES-256-GCM. La clave de ese cifrado se deriva de la contraseña con scrypt (N = 2#super[17], r = 8, p = 1, unos 128 MiB por intento) y una sal aleatoria de 16 bytes. La cabecera y la sal se autentican como AAD. El coste de memoria de scrypt encarece cada intento de adivinar la contraseña a partir de una privada cifrada. Tras autenticarse, el usuario desbloquea ambas privadas en memoria. En las cuentas antiguas, la aplicación lee el PEM cifrado y vuelve a proteger las privadas con el formato actual. Las públicas se intercambian al conectar. En macOS y Linux el programa solicita permisos 700 para el directorio nuevo y aplica 600 al archivo SQLite.
+Cada cuenta tiene dos pares RSA-2048 con exponente público 65537. Un par se dedica al cifrado de claves AES y el otro a la firma. Las privadas se serializan en `PKCS#8` y se cifran con AES-256-GCM. La clave de ese cifrado se deriva de la contraseña con scrypt (N = 2#super[17], r = 8, p = 1, unos 128 MiB por intento) y una sal aleatoria de 16 bytes. La cabecera y la sal se autentican como AAD. El coste de memoria de scrypt encarece cada intento de adivinar la contraseña a partir de una privada cifrada. Tras autenticarse, el usuario desbloquea ambas privadas en memoria. Las públicas se intercambian al conectar. En macOS y Linux el programa solicita permisos 700 para el directorio nuevo y aplica 600 al archivo SQLite.
 
 #pagebreak()
 = Integridad, firma e identidad del contacto
 
 == Qué verifica GCM
 
-AES-GCM comprueba la integridad del texto cifrado mediante su etiqueta. También autentica la versión del formato, el identificador, la fecha, el emisor y el receptor como datos asociados (AAD). Los AAD pueden leerse, pero no se pueden cambiar sin que falle la verificación. Si se altera el cifrado o la etiqueta, se rechaza el mensaje antes de mostrarlo o incorporarlo al historial.
+AES-GCM comprueba la integridad del texto cifrado mediante su etiqueta. También autentica la versión del formato, el identificador, la fecha, el emisor y el receptor como datos asociados (AAD). Los AAD pueden leerse, pero no se pueden cambiar sin que falle la verificación. Si se altera el cifrado o la etiqueta, se rechaza el mensaje antes de mostrarlo o incorporarlo al historial. Bajo cada mensaje, el chat muestra una línea de depuración con el resultado de la verificación, los algoritmos y sus parámetros (AES-256-GCM, RSA-OAEP-2048 y RSA-PSS-2048 con SHA-256) y el inicio del texto cifrado. Nunca muestra claves ni contraseñas.
 
 En la práctica 2 observamos que cifrar por sí solo, como sucedía en el ejemplo con CBC, no garantiza la integridad. AES-GCM ya proporciona cifrado autenticado, por lo que usamos su etiqueta para cubrir ese requisito. La firma tiene una función adicional, comprobar el origen con la clave pública del emisor.
 
