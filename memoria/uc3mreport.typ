@@ -115,7 +115,7 @@
   /* TEXT */
 
   set text(font: "Times New Roman", size: 11pt, lang: language)
-  set par(leading: 0.65em, spacing: 1em, justify: true)
+  set par(leading: 0.5em, spacing: 1em, justify: true)
 
 
   /* HEADINGS */
